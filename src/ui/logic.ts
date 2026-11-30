@@ -43,13 +43,16 @@ export function countdown(
   return { seconds: Math.ceil(left / 1000), fraction: Math.min(1, left / ttlMs), expired: false };
 }
 
+const lots = (n: number) => `${String(Number(n.toFixed(2)))} lots`;
+
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 export interface SummaryLike {
-  readonly action: "levels" | "closeAt" | "close" | "breakeven" | "lock";
+  readonly action: "levels" | "closeAt" | "close" | "breakeven" | "lock" | "cancel" | "market" | "ladder";
   readonly symbol: string;
   readonly count: number;
+  readonly entry?: { readonly side: "BUY" | "SELL"; readonly totalLots: number };
   readonly breakdown: {
     readonly buys: number;
     readonly sells: number;
@@ -64,7 +67,10 @@ export type Ask =
   | { readonly action: "closeAt"; readonly price: string }
   | { readonly action: "breakeven"; readonly offsetPoints: number }
   | { readonly action: "lock"; readonly distancePoints: number }
-  | { readonly action: "close" };
+  | { readonly action: "close" }
+  | { readonly action: "market" }
+  | { readonly action: "ladder"; readonly type: string; readonly from: string; readonly to: string }
+  | { readonly action: "cancel" };
 
 /** The confirm sheet's plain sentence (07-UI-SPEC #7): what will happen, in words, with the numbers that matter. */
 export function planSentence(s: SummaryLike, ask: Ask): string {
@@ -94,6 +100,16 @@ export function planSentence(s: SummaryLike, ask: Ask): string {
       return `${n} move their SL to entry${ask.offsetPoints > 0 ? ` +${String(ask.offsetPoints)} points` : ""}.`;
     case "lock":
       return `${n} lock profit with an SL ${String(ask.distancePoints)} points behind price.`;
+    case "market": {
+      const e = s.entry;
+      return `${e?.side === "SELL" ? "Sell" : "Buy"} ${plural(s.count, `${s.symbol} order`)} at market${e === undefined ? "" : `, ${lots(e.totalLots)} in total`}.`;
+    }
+    case "ladder": {
+      const e = s.entry;
+      return `Place ${plural(s.count, `${ask.type.replace("_", " ")} order`)} on ${s.symbol}, ${ask.from} to ${ask.to}${e === undefined ? "" : `, ${lots(e.totalLots)} in total`}.`;
+    }
+    case "cancel":
+      return `${plural(s.count, `pending ${s.symbol} order`)} will be cancelled. Open positions are not touched.`;
     case "close": {
       const cancels = s.breakdown.cancels ?? 0;
       return `${n} close now at market${cancels > 0 ? `, and ${plural(cancels, "pending order")} cancel` : ""}.`;
@@ -166,4 +182,69 @@ export function sortPositions<T extends { readonly id: string; readonly profit: 
         ? a.profit - b.profit || byId(a, b)
         : b.profit - a.profit || byId(a, b),
   );
+}
+
+/** "1,234.50 USD" */
+export const money = (n: number, currency: string) =>
+  `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+
+export interface Row {
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: "up" | "down" | "warn";
+}
+
+/**
+ * The confirm sheet's numbers for a market batch or ladder: lots, the money at risk if every stop hits, margin against what's
+ * free, spread against normal, expiry, batch number. Unknown risk is shown as unlimited in amber, never as a blank.
+ */
+export function entryRows(s: SummaryLike & { readonly entry?: EntryRowsSource }, currency: string): Row[] {
+  const e = s.entry;
+  if (e === undefined) return [];
+  const rows: Row[] = [
+    { label: "Orders", value: String(s.count) },
+    { label: "Total lots", value: String(Number(e.totalLots.toFixed(2))) },
+    e.risk.total === null
+      ? { label: "At risk", value: "Unlimited", tone: "warn" }
+      : {
+          label: "At risk",
+          value: `${money(e.risk.total, currency)}${e.risk.pctOfEquity === null ? "" : ` · ${e.risk.pctOfEquity.toFixed(1)}%`}`,
+          tone: "down",
+        },
+    {
+      label: "Margin",
+      value: `${money(e.margin.required, currency)} of ${money(e.margin.freeMargin, currency)} free`,
+      ...(e.margin.required > e.margin.freeMargin ? { tone: "warn" as const } : {}),
+    },
+    {
+      label: "Spread",
+      value:
+        e.spread.normalPoints === null
+          ? `${String(e.spread.nowPoints)} pts`
+          : `${String(e.spread.nowPoints)} pts (normal ${String(e.spread.normalPoints)})`,
+    },
+  ];
+  if (e.expiry !== undefined) {
+    rows.push({
+      label: "Expires",
+      value:
+        e.expiry.type === "DAY"
+          ? "End of day"
+          : e.expiry.type === "GTC"
+            ? "Never (GTC)"
+            : (e.expiry.time ?? "—"),
+      ...(e.expiry.type === "GTC" ? { tone: "warn" as const } : {}),
+    });
+  }
+  if (e.batchSeq !== undefined) rows.push({ label: "Batch", value: `#${String(e.batchSeq)}` });
+  return rows;
+}
+interface EntryRowsSource {
+  readonly side: "BUY" | "SELL";
+  readonly totalLots: number;
+  readonly risk: { readonly total: number | null; readonly pctOfEquity: number | null };
+  readonly margin: { readonly required: number; readonly freeMargin: number };
+  readonly spread: { readonly nowPoints: number; readonly normalPoints: number | null };
+  readonly expiry?: { readonly type: "DAY" | "GTC" | "SPECIFIED"; readonly time?: string };
+  readonly batchSeq?: number;
 }

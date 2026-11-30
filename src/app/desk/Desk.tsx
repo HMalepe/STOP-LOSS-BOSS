@@ -1,5 +1,5 @@
 "use client";
-import { ArrowDownUp, ChevronDown, Crosshair, PackagePlus } from "lucide-react";
+import { ArrowDownUp, ChevronDown, Crosshair } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ApiError, type PlanSummary, type Position } from "@/ui/api";
 import { AppShell, Panel } from "@/ui/AppShell";
@@ -11,6 +11,7 @@ import { cx } from "@/ui/cx";
 import { HaltedBanner } from "@/ui/HaltedBanner";
 import {
   clockTime,
+  entryRows,
   parsePrice,
   planSentence,
   signedMoney,
@@ -29,6 +30,7 @@ import { useOnline } from "@/ui/useOnline";
 import { StatusBadge } from "@/ui/StatusBadge";
 import { useToast } from "@/ui/Toast";
 import { useNow } from "@/ui/useNow";
+import { OrdersTab } from "./OrdersTab";
 import { useDeskData, useRun } from "./useDesk";
 
 type Tab = "trigger" | "levels" | "orders" | "helpers";
@@ -153,6 +155,15 @@ export function Desk({
     else setProblem(r);
   }, [tab, trigger, sl, tp, filter]);
 
+  const previewOrders = useCallback(async (body: Record<string, unknown>, ask: Ask) => {
+    setProblem(null);
+    setPreviewing(true);
+    const r = await api.preview(body);
+    setPreviewing(false);
+    if (r.ok) setPending({ plan: r.data, ask });
+    else setProblem(r);
+  }, []);
+
   const helper = async (kind: "breakeven" | "lock") => {
     setProblem(null);
     const n = Number(kind === "breakeven" ? beOffset : lockDist);
@@ -224,31 +235,42 @@ export function Desk({
               : planSentence(pending.plan, pending.ask),
           expiresAt: pending.plan.expiresAt,
           count: pending.plan.count,
-          breakdown: [
-            { label: "Positions", value: String(pending.plan.count) },
-            {
-              label: "Sides",
-              value: `${String(pending.plan.breakdown.buys)} buys · ${String(pending.plan.breakdown.sells)} sells`,
-            },
-            ...(pending.plan.breakdown.asTP === undefined
-              ? []
-              : [
-                  {
-                    label: "As take profit",
-                    value: String(pending.plan.breakdown.asTP),
-                    tone: "up" as const,
-                  },
-                ]),
-            ...(pending.plan.breakdown.asSL === undefined
-              ? []
-              : [
-                  {
-                    label: "As stop loss",
-                    value: String(pending.plan.breakdown.asSL),
-                    tone: "down" as const,
-                  },
-                ]),
-          ],
+          breakdown:
+            pending.plan.entry !== undefined
+              ? entryRows(pending.plan, state?.account.currency ?? "")
+              : pending.plan.action === "cancel"
+                ? [
+                    { label: "Pending orders", value: String(pending.plan.count) },
+                    {
+                      label: "Sides",
+                      value: `${String(pending.plan.breakdown.buys)} buys · ${String(pending.plan.breakdown.sells)} sells`,
+                    },
+                  ]
+                : [
+                    { label: "Positions", value: String(pending.plan.count) },
+                    {
+                      label: "Sides",
+                      value: `${String(pending.plan.breakdown.buys)} buys · ${String(pending.plan.breakdown.sells)} sells`,
+                    },
+                    ...(pending.plan.breakdown.asTP === undefined
+                      ? []
+                      : [
+                          {
+                            label: "As take profit",
+                            value: String(pending.plan.breakdown.asTP),
+                            tone: "up" as const,
+                          },
+                        ]),
+                    ...(pending.plan.breakdown.asSL === undefined
+                      ? []
+                      : [
+                          {
+                            label: "As stop loss",
+                            value: String(pending.plan.breakdown.asSL),
+                            tone: "down" as const,
+                          },
+                        ]),
+                  ],
           warnings: pending.plan.warnings,
           skipped: pending.plan.skipped,
         };
@@ -466,10 +488,16 @@ export function Desk({
             </Button>
           </div>
         ) : tab === "orders" ? (
-          <EmptyState
-            icon={<PackagePlus aria-hidden className="size-5" strokeWidth={1.5} />}
-            title="Bulk entries arrive with the Order Desk"
-            body="Market batches, ladders and cancelling pending orders come in the next phase, each with its own stop."
+          <OrdersTab
+            symbol={symbol}
+            digits={digits}
+            {...(focus === undefined ? {} : { bid: focus.quote.bid, ask: focus.quote.ask })}
+            blocked={blocked}
+            busy={previewing}
+            onPreview={(body, ask) => void previewOrders(body, ask)}
+            onInvalid={(message) => {
+              setProblem({ status: 400, code: "VALIDATION", message });
+            }}
           />
         ) : (
           <div className="flex flex-col gap-5">

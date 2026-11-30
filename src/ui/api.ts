@@ -42,9 +42,46 @@ export interface Position {
   readonly tp: number | null;
   readonly profit: number;
 }
+/** Market batches and ladders (R9): what the confirm sheet must show before anything is sent. */
+export interface EntrySummary {
+  readonly kind: "market" | "ladder";
+  readonly side: "BUY" | "SELL";
+  readonly totalLots: number;
+  readonly risk: {
+    readonly total: number | null;
+    readonly unlimited: boolean;
+    readonly pctOfEquity: number | null;
+  };
+  readonly margin: { readonly required: number; readonly freeMargin: number };
+  readonly spread: { readonly nowPoints: number; readonly normalPoints: number | null };
+  readonly expiry?: { readonly type: "DAY" | "GTC" | "SPECIFIED"; readonly time?: string };
+  readonly requestedLevels?: number;
+  readonly duplicatesRemoved?: number;
+  readonly batchSeq?: number;
+}
+export interface BatchRow {
+  readonly batchSeq: number;
+  readonly magic: number;
+  readonly symbols: readonly string[];
+  readonly positions: {
+    readonly count: number;
+    readonly buys: number;
+    readonly sells: number;
+    readonly lots: number;
+    readonly profit: number;
+    readonly withoutStop: number;
+  };
+  readonly orders: {
+    readonly count: number;
+    readonly buys: number;
+    readonly sells: number;
+    readonly lots: number;
+  };
+}
 export interface PlanSummary {
   readonly id: string;
-  readonly action: "levels" | "closeAt" | "close" | "breakeven" | "lock";
+  readonly action: "levels" | "closeAt" | "close" | "breakeven" | "lock" | "cancel" | "market" | "ladder";
+  readonly entry?: EntrySummary;
   readonly symbol: string;
   readonly expiresAt: string;
   readonly count: number;
@@ -136,6 +173,7 @@ export const api = {
       `/api/plans/${planId}/execute`,
       {},
     ),
+  batches: () => call<{ items: BatchRow[] }>("/api/batches"),
   retryFailed: (executionId: string) => post<PlanSummary>(`/api/executions/${executionId}/retry-failed`, {}),
   closeNow: (symbol: string) =>
     post<{ executionId: string }>("/api/close-now", {
