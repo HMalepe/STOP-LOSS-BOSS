@@ -3,8 +3,8 @@
 > The single source of truth for where the build is. Claude updates this at every checkpoint. Keep it short and current.
 
 ## Now
-- Phase: 08 (Order Desk: bulk entries, ladders, presets) ⬜, next up. Phase 07 ✅
-- Current milestone: none
+- Phase: 08 (Order Desk: bulk entries, ladders, presets) 🟨, M1 to M8 done, board review run, first must-fixes landed. Phase 07 ✅
+- Current milestone: Phase 08 board-review fixes (see docs/handoffs/2026-12-10-phase08.md for what's left)
 - Blockers: **Q2** (Exness demo connected to MetaApi) for the live [T] tests in Phase 03. MockBroker and adapter code can start without it
 
 ## Phases
@@ -18,7 +18,7 @@
 | 05 | Auth and security | ✅ | 722 tests + 5 e2e. Owner/TOTP/recovery, sessions, HMAC audit chain, kill switch, live gate, CSP. Security review: 3 high, 4 medium, 5 low, all fixed with attack-reproducing regression tests. Deps audit 70 → 3 |
 | 06 | API routes | ✅ | M1 ✅ state + positions · M2 ✅ plans · M3 ✅ execute + SSE · M4 ✅ close-now, retry, history · M5 ✅ contract + OpenAPI. Reviews: 3 high + 4 QA must-fix + 6 medium fixed. 819 tests |
 | 07 | UI | ✅ | "The Observatory" design system (docs/12), controls, sign-in, live desk, History, Settings/kill switch, palette, PWA + offline. 13 e2e + screenshot set (docs/screens/phone). Design review: real issues fixed, 2 were screenshot-timing artifacts |
-| 08 | Order Desk (bulk orders, presets, ladders) | 🟨 | M1 ✅ §9 rules, reviewed by trading-systems (8 must-fix folded in) · M2 ✅ domain: bulk market entries, risk, margin, spread guard · M3 ✅ ladders · M4 ✅ entries on the server (plans, execute, R5.3b stop check, R9.10), presets CRUD + fire (R9.6) · M5 ✅ batch management: cancel-pending plans, `batch` filter, GET /api/batches, close-now re-sweep (R4.3) · M6 ✅ Orders tab (Market · Ladder · Cancel) with the risk/margin/spread confirm sheet, explicit No-stop switch, E2E · M7 ✅ Quick fire: pinned preset buttons + BUY/SELL toggle, save-from-Market-form, fires through the normal confirm sheet, E2E · M8 ✅ `pnpm load`: 100 market entries on MockBroker, clean 1.2 s / with faults 4.4 s, 0 duplicates, 0 naked (docs/09). 1012 tests |
+| 08 | Order Desk (bulk orders, presets, ladders) | 🟨 | M1 ✅ §9 rules, reviewed by trading-systems (8 must-fix folded in) · M2 ✅ domain: bulk market entries, risk, margin, spread guard · M3 ✅ ladders · M4 ✅ entries on the server (plans, execute, R5.3b stop check, R9.10), presets CRUD + fire (R9.6) · M5 ✅ batch management: cancel-pending plans, `batch` filter, GET /api/batches, close-now re-sweep (R4.3) · M6 ✅ Orders tab (Market · Ladder · Cancel) with the risk/margin/spread confirm sheet, explicit No-stop switch, E2E · M7 ✅ Quick fire: pinned preset buttons + BUY/SELL toggle, save-from-Market-form, fires through the normal confirm sheet, E2E · M8 ✅ `pnpm load`: 100 market entries on MockBroker, clean 1.2 s / with faults 4.4 s, 0 duplicates, 0 naked (docs/09) · Board review (7 reviewers) ✅ run; fixed so far: stop check never calls an absent ticket verified (R5.3b), plan hash covers batch + expiry, kill switch re-checked right before the first order, past/empty pending expiry refused, preset fire 422 not 500, confirm button says Buy/Sell. Still open: fresh re-auth for live entries, spread sampler feed, batch management on the desk UI, R9.11, items in the handoff. 1016 tests |
 | 08b | Cross-account pair (sell on A, buy on B) | ⬜ | [ADR-0011](docs/adr/0011-cross-account-pair.md). Needs two demos + Exness terms check |
 | 09 | Realtime and performance | ⬜ | Streaming connection lands in Phase 03 instead (ADR-0007) |
 | 10 | Hardening and go-live | ⬜ | |
