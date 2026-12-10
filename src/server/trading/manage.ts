@@ -107,15 +107,20 @@ async function closeAndSweep(
   await persistResults(svc.runner, db, executionId, complete);
   let passes = 0;
   let remaining: number | null = null; // null = couldn't read the book to check
+  let emptyReads = 0;
   try {
     for (;;) {
       await pause(SWEEP_GAP_MS);
       const [positions, orders] = await Promise.all([svc.broker.getPositions(), svc.broker.getOrders()]);
       const built = buildPlan(req, { positions, orders, quote: null, spec: null });
       if (!built.ok) {
+        // One empty read can be a lagging terminal state. "Clean" needs two in a row.
         remaining = 0;
-        break;
+        emptyReads++;
+        if (emptyReads >= 2) break;
+        continue;
       }
+      emptyReads = 0;
       remaining = built.plan.items.length;
       if (passes >= MAX_SWEEPS) break;
       passes++;

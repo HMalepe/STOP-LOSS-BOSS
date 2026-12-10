@@ -113,7 +113,10 @@ function levelPrice(
 ): Points | null {
   if (spec.mode === "price") return tryRoundToTickPoints(spec.price, m);
   const up = (side === "BUY") === (kind === "TP"); // buy TP and sell SL sit above the fill
-  return points(up ? fill + spec.points : fill - spec.points);
+  // R5.3: an offset in points can land between ticks (a symbol with a 5-point tick): snap to the tick grid.
+  const raw = up ? fill + spec.points : fill - spec.points;
+  const tick = tickPoints(m);
+  return points(tick > 1 ? Math.round(raw / tick) * tick : raw);
 }
 
 const sideWord = (s: Side) => (s === "BUY" ? "buy" : "sell");

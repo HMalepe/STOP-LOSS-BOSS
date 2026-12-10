@@ -110,6 +110,27 @@ describe("R9.10 systemic failures stop the batch", () => {
     expect(summary?.haltedBy).toBeUndefined();
   });
 
+  it("the same per-request refusal 3 times in a row IS systemic: stops the batch (board review)", async () => {
+    const { results, summary, sent } = await run(8, (i) =>
+      i < 3 ? refusal(RETCODE.INVALID_STOPS, "TRADE_RETCODE_INVALID_STOPS") : undefined,
+    );
+    expect(sent).toBe(3);
+    expect(results.slice(0, 3).every((r) => r.outcome === "failed")).toBe(true);
+    expect(results.slice(3).every((r) => r.outcome === "skipped")).toBe(true);
+    expect(summary).toMatchObject({ haltedBy: "TRADE_RETCODE_INVALID_STOPS", failed: 3, skipped: 5 });
+  });
+
+  it("three DIFFERENT deterministic refusals do not trip it (each code counts on its own)", async () => {
+    const codes = [
+      refusal(RETCODE.INVALID_STOPS, "TRADE_RETCODE_INVALID_STOPS"),
+      refusal(RETCODE.INVALID_VOLUME, "TRADE_RETCODE_INVALID_VOLUME"),
+      refusal(RETCODE.INVALID_PRICE, "TRADE_RETCODE_INVALID_PRICE"),
+    ];
+    const { sent, summary } = await run(6, (i) => codes[i]);
+    expect(sent).toBe(6);
+    expect(summary?.haltedBy).toBeUndefined();
+  });
+
   it("with concurrency, requests already in flight finish; nothing new starts after the refusal", async () => {
     const { results, sent } = await run(
       10,

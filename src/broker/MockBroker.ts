@@ -420,9 +420,9 @@ export class MockBroker implements BrokerProvider {
     );
   }
 
-  async reconcile(clientIds: readonly string[]): Promise<ReadonlyMap<string, Reconciled>> {
+  async reconcile(clientIds: readonly string[], magic?: number): Promise<ReadonlyMap<string, Reconciled>> {
     const [positions, orders] = await Promise.all([this.getPositions(), this.getOrders()]);
-    return reconcileFrom(clientIds, positions, orders, this.#inFlight);
+    return reconcileFrom(clientIds, positions, orders, this.#inFlight, magic);
   }
 
   /** Test control: pretend a market order with this clientId is still being processed. */

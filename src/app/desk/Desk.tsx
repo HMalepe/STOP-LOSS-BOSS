@@ -21,6 +21,7 @@ import {
   type SortKey,
 } from "@/ui/logic";
 import { Metric } from "@/ui/Metric";
+import { OtpInput } from "@/ui/OtpInput";
 import type { Mode } from "@/ui/ModeBadge";
 import { PriceInput } from "@/ui/PriceInput";
 import { ProgressView } from "@/ui/ProgressView";
@@ -77,6 +78,9 @@ export function Desk({
   const [pending, setPending] = useState<Pending | null>(null);
   const [presetsKey, setPresetsKey] = useState(0);
   const [executing, setExecuting] = useState(false);
+  // A real-broker entry needs a fresh authenticator code; the sheet stays open and asks for it in place.
+  const [needCode, setNeedCode] = useState<{ error: string | null; busy: boolean } | null>(null);
+  const [code, setCode] = useState("");
   const [run, setRun] = useState<{ id: string; total: number } | null>(null);
   const live = useRun(run?.id ?? null, run?.total ?? 0);
   // Results and refusals appear where the eye is, never below the fold or under the dock (design review).
@@ -196,7 +200,12 @@ export function Desk({
     setExecuting(true);
     const r = await api.execute(pending.plan.id);
     setExecuting(false);
+    if (!r.ok && r.code === "REAUTH_REQUIRED") {
+      setNeedCode({ error: null, busy: false });
+      return;
+    }
     if (!r.ok) {
+      setNeedCode(null);
       setPending(null);
       setProblem(r);
       toast(r.code === "PRICE_MOVED" ? "Price moved. Nothing was sent: preview again." : r.message, "error");
@@ -205,8 +214,21 @@ export function Desk({
     if (r.data.skipped.length > 0) {
       toast(`${String(r.data.skipped.length)} changed elsewhere since the preview: left alone.`);
     }
+    setNeedCode(null);
     setPending(null);
     setRun({ id: r.data.executionId, total: r.data.count });
+  };
+
+  const submitCode = async (c: string) => {
+    setNeedCode({ error: null, busy: true });
+    const r = await api.reauth(c);
+    setCode("");
+    if (!r.ok) {
+      setNeedCode({ error: r.message, busy: false });
+      return;
+    }
+    setNeedCode(null);
+    await confirm();
   };
 
   const retry = async () => {
@@ -596,7 +618,27 @@ export function Desk({
               : `${pending.plan.entry.side === "BUY" ? "Buy" : "Sell"} ${String(sheet.count)} ${pending.plan.symbol}`
           }
           busy={executing}
+          error={
+            needCode === null ? undefined : (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm">Enter a fresh code from your authenticator to place these orders.</p>
+                <OtpInput
+                  value={code}
+                  onChange={setCode}
+                  disabled={needCode.busy}
+                  invalid={needCode.error !== null}
+                  onComplete={(c) => void submitCode(c)}
+                />
+                {needCode.error === null ? null : (
+                  <p role="alert" className="text-sm text-down">
+                    {needCode.error}
+                  </p>
+                )}
+              </div>
+            )
+          }
           onCancel={() => {
+            setNeedCode(null);
             setPending(null);
           }}
           onExpire={() => {

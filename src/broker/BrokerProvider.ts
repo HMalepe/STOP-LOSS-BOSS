@@ -140,7 +140,10 @@ export interface BrokerProvider {
   placeMarket(req: MarketOrderReq): Promise<TradeResult>;
   placePending(req: PendingOrderReq): Promise<TradeResult>;
   cancelOrder(orderId: string): Promise<TradeResult>;
-  /** R6.5: look up entries by clientId, including market orders still in flight. Throws if the state isn't trustworthy. */
-  reconcile(clientIds: readonly string[]): Promise<ReadonlyMap<string, Reconciled>>;
+  /**
+   * R6.5: look up entries by clientId, including market orders still in flight. Throws if the state isn't trustworthy.
+   * With `magic`, only positions/orders carrying that magic count: a clientId alone is not an identity.
+   */
+  reconcile(clientIds: readonly string[], magic?: number): Promise<ReadonlyMap<string, Reconciled>>;
   close(): Promise<void>;
 }

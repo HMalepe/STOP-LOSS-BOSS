@@ -82,6 +82,8 @@ export async function loadState(
           spec,
         })),
   ]);
+  // R9.4: every state poll is a spread sample, so "normal spread" is learned continuously, not only when someone previews.
+  if (focus !== undefined) svc.entry.sampler.record(focus.quote, focus.spec, svc.clock.now());
   return {
     mode: svc.mode,
     killSwitch,

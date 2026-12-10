@@ -1,4 +1,5 @@
 /** GET /api/state, GET /api/positions (docs/04). Later milestones add plans, execute, close-now, history. */
+import { hasFreshReauth } from "@/server/auth/login";
 import { z } from "zod";
 import { BrokerError } from "@/broker/BrokerProvider";
 import { killSwitchState } from "@/server/killSwitch";
@@ -194,6 +195,15 @@ export function makeTradingRoutes(
         const plan = await loadPlan(deps.db, session.userId, id);
         if (plan === null) return fail("NOT_FOUND", "No such plan.");
         return withBroker(services, async (svc) => {
+          // New risk against a real broker needs a TOTP from the last 5 minutes. Closing and retrying closes never do:
+          // reducing risk must never be slowed down.
+          const opensRisk = plan.summary.action === "market" || plan.summary.action === "ladder";
+          if (opensRisk && svc.mode !== "mock" && !hasFreshReauth(session, deps.clock.now())) {
+            return fail(
+              "REAUTH_REQUIRED",
+              "Enter a fresh code from your authenticator to place these orders.",
+            );
+          }
           const r = await startExecution(svc, deps.db, plan, completeAudit(deps, svc));
           const key = auditKey(deps.sessionSecret);
           const at = new Date(svc.clock.now());

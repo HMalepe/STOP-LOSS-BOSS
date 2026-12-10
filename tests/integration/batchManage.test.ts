@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { BrokerProvider } from "@/broker/BrokerProvider";
 import type { MockBroker } from "@/broker/MockBroker";
 import { encodeMagic } from "@/domain/batch";
 import { makeTradingRoutes } from "@/server/http/tradingRoutes";
@@ -170,6 +171,54 @@ describe("close-now by batch, with the re-sweep (R4.3)", () => {
     const { executionId } = await json<{ executionId: string }>(await closeBatch(4));
     await finished(executionId);
     expect(await sweepOf(executionId)).toEqual({ passes: 1, remaining: 0, clean: true });
+    expect((await broker.getPositions()).filter((p) => p.magic === A)).toEqual([]);
+  });
+
+  it("one empty read is not enough: a lagging terminal state that hides a leftover is caught by the second read", async () => {
+    pos(A);
+    let lied = false;
+    const lagging = new Proxy(broker, {
+      get(t, prop, recv) {
+        if (prop === "getPositions") {
+          return async () => {
+            if (t.calls.length > 0 && !lied) {
+              lied = true; // the first look after the close shows nothing...
+              pos(A); // ...but something is still there
+              return [];
+            }
+            return t.getPositions();
+          };
+        }
+        const v: unknown = Reflect.get(t, prop, recv);
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+      },
+    }) as BrokerProvider;
+    routes = makeTradingRoutes(s.guard, () => Promise.resolve({ ...svc, broker: lagging }));
+    const { executionId } = await json<{ executionId: string }>(await closeBatch(4));
+    await finished(executionId);
+    const sweep = await sweepOf(executionId);
+    expect(sweep.clean).toBe(true);
+    expect(sweep.passes).toBe(1);
+    expect((await broker.getPositions()).filter((p) => p.magic === A)).toEqual([]);
+  });
+
+  it("close-now still works when the broker can't report its account right now (resync)", async () => {
+    pos(A);
+    const resyncing = new Proxy(broker, {
+      get(t, prop, recv) {
+        if (prop === "getAccount") return () => Promise.reject(new Error("resyncing"));
+        if (prop === "name") return "metaapi";
+        const v: unknown = Reflect.get(t, prop, recv);
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+      },
+    }) as BrokerProvider;
+    routes = makeTradingRoutes(s.guard, () =>
+      Promise.resolve({ ...svc, broker: resyncing, mode: "demo" as const, accountRef: "acc-1" }),
+    );
+    const res = await closeBatch(4);
+    expect(res.status).toBe(202);
+    const { executionId } = await json<{ executionId: string }>(res);
+    await finished(executionId);
     expect((await broker.getPositions()).filter((p) => p.magic === A)).toEqual([]);
   });
 

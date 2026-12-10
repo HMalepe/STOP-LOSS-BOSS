@@ -16,7 +16,7 @@ import type { Clock } from "@/domain/clock";
 import { formatPrice, fromPoints, toPoints } from "@/domain/price";
 import { decideModify, marketFrom, quoteProblems } from "@/domain/rules";
 import type { PlanItem, Skipped } from "@/domain/types";
-import type { EntryItem } from "@/domain/entries";
+import { ceilCents, riskToSl, type EntryItem } from "@/domain/entries";
 import type { LadderItem } from "@/domain/ladder";
 import { entryDrift } from "@/domain/entryDrift";
 import { batchTags } from "@/domain/batch";
@@ -141,8 +141,17 @@ export async function gates(
 ): Promise<ExecuteRefusal | null> {
   const halt = tradingGate(action, await killSwitchState(db, svc.envHalted));
   if (!halt.ok) return halt;
-  const brokerTradeMode: AccountTradeMode | null =
-    svc.broker.name === "mock" ? null : (await svc.broker.getAccount()).tradeMode;
+  let brokerTradeMode: AccountTradeMode | null = null;
+  if (svc.broker.name !== "mock") {
+    try {
+      brokerTradeMode = (await svc.broker.getAccount()).tradeMode;
+    } catch (e) {
+      // Closing only reduces risk: a broker that can't report its account type right now (a resync) must not
+      // block "close everything". Anything else still needs the account type, so the error stands.
+      if (action !== "close") throw e;
+      return null;
+    }
+  }
   const mode = tradingModeGate({
     mode: svc.mode,
     liveEnabled: await liveEnabled(db, svc.accountRef),
@@ -288,6 +297,40 @@ export async function entryRun(
       message: "Price moved: some orders are no longer valid. Nothing was sent. Preview again.",
       details: drift,
     });
+  }
+  // R9.2a at EXECUTE time. A market order fills at the current price, so its risk to the stored stop moves with the
+  // market: re-price it, and refuse if the batch now risks more than one action is allowed to.
+  const marketItems = items.filter((i): i is EntryItem => i.op === "market" && i.sl !== null);
+  if (marketItems.length > 0) {
+    let total = 0;
+    let known = true;
+    for (const i of marketItems) {
+      const r = riskToSl({
+        entry: toPoints(i.side === "BUY" ? ctx.quote.ask : ctx.quote.bid, ctx.spec),
+        sl: toPoints(i.sl as number, ctx.spec),
+        spec: ctx.spec,
+        lots: i.volume,
+        lossTickValue: ctx.quote.lossTickValue,
+        commissionPerLot: svc.entry.commissionPerLot,
+      });
+      if (r === null) known = false;
+      else total += r;
+    }
+    if (!known || !(ctx.account.equity > 0)) {
+      return refuse({
+        code: "INTERNAL",
+        message:
+          "Can't verify the money at risk right now (no tick value or equity). Nothing was sent. Preview again.",
+      });
+    }
+    const pct = (ceilCents(total) / ctx.account.equity) * 100;
+    if (pct > svc.entry.caps.maxRiskPct) {
+      return refuse({
+        code: "PRICE_MOVED",
+        message: `Price moved: the risk to the stop is now ${ceilCents(total).toFixed(2)} (${pct.toFixed(2)}% of equity), over the ${String(svc.entry.caps.maxRiskPct)}% limit. Nothing was sent. Preview again.`,
+        details: [],
+      });
+    }
   }
   // R9.7: free margin must still cover what the preview needed.
   if (ctx.account.freeMargin < entry.margin.required) {

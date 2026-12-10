@@ -6,7 +6,7 @@ import { auditKey, verifyChain } from "@/server/audit/audit";
 import { makeTradingRoutes } from "@/server/http/tradingRoutes";
 import { setKillSwitch } from "@/server/killSwitch";
 import type { TradingServices } from "@/server/trading/services";
-import { mockServices } from "../helpers/services";
+import { asAccount, mockServices } from "../helpers/services";
 import { post, signedIn, type SignedIn } from "../helpers/session";
 
 let s: SignedIn;
@@ -186,6 +186,16 @@ describe("refusals: zero broker calls, the plan stays runnable", () => {
     expect(e.message).toMatch(/Free margin is now 1\.00, below the .* this batch needs/);
   });
 
+  it("R9.2a at execute: equity fell so the batch now risks more than the cap → 409 PRICE_MOVED, zero calls", async () => {
+    const id = await preview(market());
+    const shrunk = wrap({ getAccount: async () => ({ ...(await broker.getAccount()), equity: 100 }) });
+    const r = makeTradingRoutes(s.guard, () => Promise.resolve({ ...svc, broker: shrunk }));
+    const res = await exec(id, r);
+    const e = await errorOf(res);
+    expect([res.status, e.code, trades()]).toEqual([409, "PRICE_MOVED", 0]);
+    expect(e.message).toMatch(/risk to the stop is now .* over the 5% limit/);
+  });
+
   it("a stale quote → 409 PRICE_STALE; expired plan → 409 PLAN_EXPIRED", async () => {
     const id = await preview(market());
     const stale = wrap({
@@ -241,6 +251,35 @@ describe("board review: what runs is exactly what was previewed", () => {
     );
     const res = await exec(id, r);
     expect([res.status, (await errorOf(res)).code, trades()]).toEqual([423, "TRADING_HALTED", 0]);
+  });
+});
+
+describe("board review: real-broker entries need a fresh authenticator code", () => {
+  const demoRoutes = () =>
+    makeTradingRoutes(s.guard, () =>
+      Promise.resolve({
+        ...svc,
+        broker: asAccount(broker, "DEMO"),
+        mode: "demo" as const,
+        accountRef: "acc-1",
+      }),
+    );
+  it("demo/live market + ladder: no fresh code → 403 REAUTH_REQUIRED, zero calls, plan still runnable; with one → 202", async () => {
+    const r = demoRoutes();
+    for (const body of [market(), ladder()]) {
+      const id = await preview(body, r);
+      await s.db.query("update sessions set reauth_at = null");
+      const res = await exec(id, r);
+      expect([res.status, (await errorOf(res)).code, trades()]).toEqual([403, "REAUTH_REQUIRED", 0]);
+      await s.db.query("update sessions set reauth_at = $1", [new Date(s.clock.now()).toISOString()]);
+      expect((await exec(id, r)).status).toBe(202);
+      broker.calls.length = 0;
+    }
+  });
+  it("mock mode never asks (nothing real to protect)", async () => {
+    const id = await preview(market());
+    await s.db.query("update sessions set reauth_at = null");
+    expect((await exec(id)).status).toBe(202);
   });
 });
 

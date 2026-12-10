@@ -46,6 +46,16 @@ describe("GET /api/state", () => {
     });
   });
 
+  it("R9.4: every state poll with a symbol is a spread sample for the guard", async () => {
+    expect(svc.entry.sampler.samples("XAUUSD", s.clock.now())).toHaveLength(0);
+    for (let i = 0; i < 3; i++) {
+      s.clock.advance(1_000);
+      broker.setQuote("XAUUSD", 2650.1 + i, 2650.3 + i);
+      await routes().state(get("/api/state?symbol=XAUUSD", s.cookie));
+    }
+    expect(svc.entry.sampler.samples("XAUUSD", s.clock.now()).length).toBeGreaterThanOrEqual(3);
+  });
+
   it("without a symbol there is no focus; the kill switch reflects the DB and env", async () => {
     await setKillSwitch(s.deps, true, s.owner);
     const body = (await (await routes().state(get("/api/state", s.cookie))).json()) as Record<

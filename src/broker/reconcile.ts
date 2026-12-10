@@ -25,9 +25,12 @@ export function reconcileFrom(
   positions: readonly Position[],
   orders: readonly PendingOrder[],
   inFlight: ReadonlySet<string>,
+  magic?: number,
 ): ReadonlyMap<string, Reconciled> {
-  const byPos = indexBy(positions);
-  const byOrder = indexBy(orders);
+  const mine = <T extends { readonly magic: number }>(xs: readonly T[]): readonly T[] =>
+    magic === undefined ? xs : xs.filter((x) => x.magic === magic);
+  const byPos = indexBy(mine(positions));
+  const byOrder = indexBy(mine(orders));
   const out = new Map<string, Reconciled>();
   for (const id of clientIds) {
     const pos = byPos.get(id);

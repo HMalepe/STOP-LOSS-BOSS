@@ -476,6 +476,22 @@ describe("MT5 fidelity fixes (trading-systems review)", () => {
     expect((await b.cancelOrder(id)).code).toBe(RETCODE.FROZEN);
   });
 
+  it("reconcile with a magic: a clientId from someone else's magic is not ours", async () => {
+    const { b } = broker();
+    await b.placeMarket({
+      ...tag,
+      clientId: "cM",
+      symbol: "EURUSD",
+      side: "BUY",
+      volume: 0.1,
+      sl: null,
+      tp: null,
+    });
+    expect((await b.reconcile(["cM"], tag.magic)).get("cM")?.status).toBe("position");
+    expect((await b.reconcile(["cM"], tag.magic + 1)).get("cM")).toEqual({ status: "notFound" });
+    expect((await b.reconcile(["cM"])).get("cM")?.status).toBe("position");
+  });
+
   it("reconcile: position > order > in flight > not found", async () => {
     const { b } = broker();
     await b.placeMarket({

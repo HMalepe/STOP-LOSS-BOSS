@@ -308,6 +308,7 @@ export const OPERATIONS: readonly Op[] = [
       "PLAN_EXPIRED",
       "PLAN_ALREADY_EXECUTED",
       "TRADING_HALTED",
+      "REAUTH_REQUIRED",
       "LIVE_NOT_ENABLED",
       "ACCOUNT_MODE_MISMATCH",
       "PRICE_MOVED",

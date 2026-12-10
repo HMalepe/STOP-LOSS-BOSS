@@ -256,7 +256,7 @@ export class MetaApiBroker implements BrokerProvider {
   }
 
   /** R6.5 / ADR-0009: where did each clientId end up? Includes market orders still in flight. */
-  reconcile(clientIds: readonly string[]): Promise<ReadonlyMap<string, Reconciled>> {
+  reconcile(clientIds: readonly string[], magic?: number): Promise<ReadonlyMap<string, Reconciled>> {
     return this.#read(() => {
       const ts = this.#conn.terminalState;
       const positions = parseList(metaApiPosition, ts.positions, "positions");
@@ -267,7 +267,7 @@ export class MetaApiBroker implements BrokerProvider {
       const inFlight = new Set(
         parseList(metaApiInFlight, rawOrders, "orders").filter((c): c is string => c !== null),
       );
-      return reconcileFrom(clientIds, positions, orders, inFlight);
+      return reconcileFrom(clientIds, positions, orders, inFlight, magic);
     });
   }
 

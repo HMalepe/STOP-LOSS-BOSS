@@ -56,6 +56,21 @@ const SYSTEMIC: ReadonlySet<number> = new Set([
   RETCODE.CLOSE_ONLY,
 ]);
 
+/**
+ * R9.10: a request the broker refuses for what it IS (bad stops, volume, price, expiry, fill type, hedging, malformed)
+ * will be refused the same way for its siblings. After this many identical refusals the rest is not sent.
+ */
+const DETERMINISTIC: ReadonlySet<number> = new Set([
+  RETCODE.INVALID,
+  RETCODE.INVALID_VOLUME,
+  RETCODE.INVALID_PRICE,
+  RETCODE.INVALID_STOPS,
+  RETCODE.INVALID_EXPIRATION,
+  RETCODE.INVALID_FILL,
+  RETCODE.HEDGE_PROHIBITED,
+]);
+export const DETERMINISTIC_HALT_AFTER = 3;
+
 export function execute(items: readonly ExecItem[], deps: ExecuteDeps): AsyncIterable<ExecEvent> {
   const channel = new Channel<ExecEvent>();
   // run() handles every item's errors itself; this guard only exists so a bug can never leave a consumer hanging.
@@ -78,15 +93,21 @@ async function run(items: readonly ExecItem[], deps: ExecuteDeps, out: Channel<E
   const progress = (): Progress => ({ total: items.length, ...counts });
   // R9.10: a refusal that will repeat for every remaining entry (and cost 10 credits each) stops the batch.
   let haltedBy: string | undefined;
+  const sameRefusal = new Map<number, number>();
   const finish = (r: ItemResult) => {
     if (
       haltedBy === undefined &&
       r.outcome === "failed" &&
       (r.op === "market" || r.op === "pending") &&
-      r.code !== null &&
-      SYSTEMIC.has(r.code)
+      r.code !== null
     ) {
-      haltedBy = r.stringCode === "" ? String(r.code) : r.stringCode;
+      const name = r.stringCode === "" ? String(r.code) : r.stringCode;
+      if (SYSTEMIC.has(r.code)) haltedBy = name;
+      else if (DETERMINISTIC.has(r.code)) {
+        const n = (sameRefusal.get(r.code) ?? 0) + 1;
+        sameRefusal.set(r.code, n);
+        if (n >= DETERMINISTIC_HALT_AFTER) haltedBy = name;
+      }
     }
     results[r.index] = r;
     counts.finished += 1;

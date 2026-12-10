@@ -178,6 +178,26 @@ describe("R9.2 risk to the SL", () => {
       }),
     ).toBe(500);
   });
+  it("R5.3: a points offset that lands between ticks snaps to the tick grid (tick = 10 points)", () => {
+    const gold: SymbolSpec = {
+      ...SPEC,
+      symbol: "XAUUSD",
+      digits: 2,
+      point: 0.01,
+      tickSize: 0.1,
+      stopsLevel: 0,
+    };
+    const q: Quote = { symbol: "XAUUSD", bid: 2650.1, ask: 2650.3, time: 1, lossTickValue: 10 };
+    const r = buildMarketBatch(
+      { symbol: "XAUUSD", side: "BUY", count: 1, volume: 0.01, sl: { mode: "points", points: 503 } },
+      { spec: gold, quote: q },
+      CAPS,
+      ACCT,
+    );
+    const plan = ok(r);
+    const item = plan.items[0];
+    expect(item?.sl).toBe(2645.3); // 2650.30 - 5.03 = 2645.27 -> nearest 0.1 tick
+  });
   it("unverifiable tick value or equity → blocked (BROKER_UNAVAILABLE), never guessed", () => {
     for (const q of [
       { ...QUOTE, lossTickValue: undefined },

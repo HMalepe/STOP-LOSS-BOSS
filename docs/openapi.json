@@ -1947,7 +1947,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN_ORIGIN | LIVE_NOT_ENABLED | ACCOUNT_MODE_MISMATCH",
+            "description": "FORBIDDEN_ORIGIN | REAUTH_REQUIRED | LIVE_NOT_ENABLED | ACCOUNT_MODE_MISMATCH",
             "content": {
               "application/json": {
                 "schema": {

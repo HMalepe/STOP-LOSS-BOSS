@@ -324,6 +324,7 @@ async function resolveEntry(
   ctx: RunContext,
 ): Promise<Next> {
   const clientId = targetOf(item);
+  const magic = item.op === "market" || item.op === "pending" ? item.req.magic : undefined;
   let definitelyNotPlaced = false;
 
   ctx.yieldWorker?.();
@@ -343,7 +344,7 @@ async function resolveEntry(
     if (poll > 0) await ctx.scheduler.sleep(ctx.policy.reconcileIntervalMs);
     let found;
     try {
-      found = (await ctx.broker.reconcile([clientId])).get(clientId);
+      found = (await ctx.broker.reconcile([clientId], magic)).get(clientId);
     } catch (e) {
       return {
         kind: "end",
