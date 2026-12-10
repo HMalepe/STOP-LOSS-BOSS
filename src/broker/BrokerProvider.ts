@@ -7,6 +7,7 @@
  * - modifyPosition always takes BOTH levels (ADR-0008). null = no level (sent as 0).
  * - All ids are strings.
  */
+import type { OrderFilling } from "@/domain/fill";
 import type { PendingOrder, PendingType, Position, Quote, Side, SymbolSpec } from "@/domain/types";
 import type { BrokerOp, TradeClass } from "./retcodes";
 
@@ -68,6 +69,8 @@ export interface MarketOrderReq extends Levels, EntryTag {
   readonly symbol: string;
   readonly side: Side;
   readonly volume: number;
+  /** R9.11: allowed filling modes in order of preference. Absent = the SDK's default (all allowed, FOK first). */
+  readonly fillingModes?: readonly OrderFilling[];
 }
 
 /** R9.12: how long a pending order lives. A ladder always states it; GTC is an explicit opt-in. */

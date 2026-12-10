@@ -197,9 +197,16 @@ export const api = {
     post<PlanSummary>(`/api/presets/${id}/fire`, side === undefined ? {} : { side }),
   batches: () => call<{ items: BatchRow[] }>("/api/batches"),
   retryFailed: (executionId: string) => post<PlanSummary>(`/api/executions/${executionId}/retry-failed`, {}),
-  closeNow: (symbol: string) =>
+  updatePreset: (id: string, body: { pinned?: boolean }) =>
+    call<PresetRow>(`/api/presets/${id}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  deletePreset: (id: string) => call<{ deleted: true }>(`/api/presets/${id}`, { method: "DELETE" }),
+  closeNow: (symbol: string, batch?: number) =>
     post<{ executionId: string }>("/api/close-now", {
-      filter: { symbol, side: "ALL" },
+      filter: batch === undefined ? { symbol, side: "ALL" } : { symbol, side: "ALL", batch },
       cancelPending: true,
       confirm: "CLOSE",
     }),

@@ -5,6 +5,7 @@ import { decodeMagic } from "@/domain/batch";
 import { auditKey, verifyChain } from "@/server/audit/audit";
 import { makeTradingRoutes } from "@/server/http/tradingRoutes";
 import type { TradingServices } from "@/server/trading/services";
+import { SpecCache } from "@/server/trading/specCache";
 import { mockServices } from "../helpers/services";
 import { get, post, signedIn, type SignedIn } from "../helpers/session";
 
@@ -128,6 +129,27 @@ describe("POST /api/plans: market batches", () => {
     );
     expect(risky.code).toBe("PLAN_INVALID");
     expect(JSON.stringify(risky.details)).toMatch(/R5\.2|R9\.2a/);
+  });
+
+  it("R9.12: a ladder whose expiry the symbol doesn't allow, or that is already past → 400, nothing stored", async () => {
+    const strict = {
+      ...svc,
+      specs: new SpecCache(
+        async (x) => ({ ...(await broker.getSymbolSpec(x)), expirationModes: ["SYMBOL_EXPIRATION_GTC"] }),
+        s.clock,
+      ),
+    };
+    const r = makeTradingRoutes(s.guard, () => Promise.resolve(strict));
+    const day = await r.createPlan(post("/api/plans", ladder({ expiry: { type: "DAY" } }), s.cookie));
+    expect(day.status).toBe(400);
+    expect(JSON.stringify(await day.json())).toMatch(/doesn't accept end of day expiry/);
+    const past = await create(ladder({ expiry: { type: "SPECIFIED", time: "2020-01-01T00:00:00Z" } }));
+    expect(past.status).toBe(400);
+    expect(JSON.stringify(await past.json())).toMatch(/already in the past/);
+    expect((await s.db.query("select id from plans")).length).toBe(0);
+    expect(
+      (await r.createPlan(post("/api/plans", ladder({ expiry: { type: "GTC" } }), s.cookie))).status,
+    ).toBe(201);
   });
 
   it("R9.2b: no SL without an explicit noStop → 400; with it, 201 and the risk is unlimited", async () => {

@@ -43,9 +43,11 @@ test("the desk: live book, SL/TP preview → confirm → progress → done, then
   await page.getByRole("link", { name: "History" }).click();
   await expect(page.getByRole("heading", { name: "History", level: 1 })).toBeVisible();
   const rows = page.getByRole("button", { expanded: false });
-  await expect(rows.filter({ hasText: "Close all now" })).toContainText("All done");
-  await expect(rows.filter({ hasText: "Set SL/TP" })).toContainText("All done");
-  await rows.filter({ hasText: "Set SL/TP" }).click();
+  const xau = rows.filter({ hasText: "XAUUSD" });
+  await expect(xau.filter({ hasText: "Close all now" })).toContainText("All done");
+  // Other specs run on the same server and may have added their own Set SL/TP runs: look at the newest one.
+  await expect(xau.filter({ hasText: "Set SL/TP" }).first()).toContainText("All done");
+  await xau.filter({ hasText: "Set SL/TP" }).first().click();
   await expect(page.getByText(/^run /)).toBeVisible();
 
   // Command palette: Ctrl+K → type → Enter.

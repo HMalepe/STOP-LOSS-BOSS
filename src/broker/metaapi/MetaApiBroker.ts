@@ -427,6 +427,18 @@ export class MetaApiBroker implements BrokerProvider {
   }
 }
 
-function tradeOptions(req: { magic: number; comment: string; clientId: string }): TradeOptionsPort {
-  return { magic: req.magic, comment: req.comment, clientId: req.clientId };
+function tradeOptions(req: {
+  magic: number;
+  comment: string;
+  clientId: string;
+  fillingModes?: readonly string[];
+}): TradeOptionsPort {
+  return {
+    magic: req.magic,
+    comment: req.comment,
+    clientId: req.clientId,
+    ...(req.fillingModes === undefined || req.fillingModes.length === 0
+      ? {}
+      : { fillingModes: [...req.fillingModes] }),
+  };
 }

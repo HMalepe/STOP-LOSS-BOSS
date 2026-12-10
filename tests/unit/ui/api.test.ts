@@ -98,4 +98,37 @@ describe("history, kill switch, sessions", () => {
     const body = (i: number) => (f.mock.calls[i] as unknown as [string, RequestInit])[1].body as string;
     expect([JSON.parse(body(3)), JSON.parse(body(4))]).toEqual([{ halted: true }, { code: "123456" }]);
   });
+
+  it("presets and batches: list, save, fire (with a side), unpin, delete, batch list, close one batch", async () => {
+    const f = reply(200, { items: [] });
+    vi.stubGlobal("fetch", f);
+    await api.presets();
+    await api.savePreset({ name: "x" });
+    await api.firePreset("p1", "SELL");
+    await api.firePreset("p2");
+    await api.updatePreset("p1", { pinned: false });
+    await api.deletePreset("p1");
+    await api.batches();
+    await api.closeNow("EURUSD", 7);
+    const calls = f.mock.calls.map((c) => c as unknown as [string, RequestInit | undefined]);
+    expect(calls.map(([path, init]) => `${init?.method ?? "GET"} ${path}`)).toEqual([
+      "GET /api/presets",
+      "POST /api/presets",
+      "POST /api/presets/p1/fire",
+      "POST /api/presets/p2/fire",
+      "PUT /api/presets/p1",
+      "DELETE /api/presets/p1",
+      "GET /api/batches",
+      "POST /api/close-now",
+    ]);
+    const body = (i: number) => JSON.parse(calls[i]?.[1]?.body as string) as unknown;
+    expect(body(2)).toEqual({ side: "SELL" });
+    expect(body(3)).toEqual({});
+    expect(body(4)).toEqual({ pinned: false });
+    expect(body(7)).toEqual({
+      filter: { symbol: "EURUSD", side: "ALL", batch: 7 },
+      cancelPending: true,
+      confirm: "CLOSE",
+    });
+  });
 });

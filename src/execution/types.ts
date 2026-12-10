@@ -6,10 +6,17 @@ import type { MarketOrderReq, PendingOrderReq } from "@/broker/BrokerProvider";
 import type { BrokerOp } from "@/broker/retcodes";
 import type { PlanItem } from "@/domain/types";
 
+/** R9.11: where the fill was expected, and how far from it (in points) is too far. */
+export interface FillDriftGuard {
+  readonly expected: number;
+  readonly point: number;
+  readonly maxPoints: number;
+}
+
 /** Plan items (modify/close/cancel) plus entries (Order Desk, Phase 08). */
 export type ExecItem =
   | PlanItem
-  | { readonly op: "market"; readonly req: MarketOrderReq }
+  | { readonly op: "market"; readonly req: MarketOrderReq; readonly drift?: FillDriftGuard }
   | { readonly op: "pending"; readonly req: PendingOrderReq };
 
 /**
@@ -38,6 +45,10 @@ export interface ItemResult {
   /** R6.7: an entry that filled only partly, and how much did fill (when it could be read). */
   readonly partial?: boolean;
   readonly filledVolume?: number;
+  /** R9.11: how far (points) the market fill landed from the expected price, when it could be read. */
+  readonly driftPoints?: number;
+  /** R9.11: that distance was over the limit: the rest of the batch is halted. */
+  readonly driftExceeded?: boolean;
 }
 
 export interface Progress {

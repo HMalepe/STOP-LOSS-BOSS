@@ -23,6 +23,7 @@ MAX_TOTAL_LOTS=5
 MAX_RISK_PCT_PER_ACTION=2   # % of equity at risk to SL, per action (R9.2)
 SPREAD_GUARD_K=3            # adaptive spread guard multiplier (R9.4b)
 SPREAD_WINDOW_SEC=300
+MAX_FILL_DRIFT_POINTS=50   # R9.11: a market fill this far (points) from the quote halts the batch
 WORKER_URL= / WORKER_SHARED_SECRET=   # Phase 9
 ```
 

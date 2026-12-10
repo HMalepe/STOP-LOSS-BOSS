@@ -27,7 +27,7 @@ test("Quick fire: save a market preset, flip it to SELL, fire it through the nor
   await expect(strip).toContainText("Buy 2 × 0.05");
 
   // Flip to SELL, fire: a fresh plan, the same sheet, nothing sent until Confirm.
-  await strip.getByRole("tab", { name: "Sell", exact: true }).click();
+  await strip.getByRole("button", { name: "Sell", exact: true }).click();
   await expect(strip).toContainText("Sell 2 × 0.05");
   await strip.getByRole("button", { name: "Fire Scalp two" }).click();
   const sheet = page.getByRole("dialog");

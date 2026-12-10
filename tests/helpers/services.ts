@@ -28,6 +28,7 @@ export function mockServices(
       caps: { maxOrders: 100, maxTotalLots: 50, maxRiskPct: 5 },
       commissionPerLot: 0,
       magicPrefix: 7731,
+      maxFillDriftPoints: 50,
       spread: DEFAULT_SPREAD,
       sampler: new SpreadSampler(300),
     },

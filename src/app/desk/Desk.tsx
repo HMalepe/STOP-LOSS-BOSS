@@ -31,6 +31,7 @@ import { useOnline } from "@/ui/useOnline";
 import { StatusBadge } from "@/ui/StatusBadge";
 import { useToast } from "@/ui/Toast";
 import { useNow } from "@/ui/useNow";
+import { BatchesPanel } from "./BatchesPanel";
 import { OrdersTab } from "./OrdersTab";
 import { QuickFire } from "./QuickFire";
 import { useDeskData, useRun } from "./useDesk";
@@ -77,6 +78,8 @@ export function Desk({
   const [problem, setProblem] = useState<ApiError | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [presetsKey, setPresetsKey] = useState(0);
+  // Reload the batches card whenever a run finishes (run goes back to null).
+  const [batchKey, setBatchKey] = useState(0);
   const [executing, setExecuting] = useState(false);
   // A real-broker entry needs a fresh authenticator code; the sheet stays open and asks for it in place.
   const [needCode, setNeedCode] = useState<{ error: string | null; busy: boolean } | null>(null);
@@ -406,6 +409,7 @@ export function Desk({
             items={live.items}
             onRetry={() => void retry()}
             onDone={() => {
+              setBatchKey((k) => k + 1);
               setRun(null);
               void refresh();
             }}
@@ -420,6 +424,18 @@ export function Desk({
         onPlan={(plan, ask) => {
           setProblem(null);
           setPending({ plan, ask });
+        }}
+        onProblem={(code, message, status) => {
+          setProblem({ status, code, message });
+        }}
+      />
+      <BatchesPanel
+        blocked={blocked}
+        refreshKey={batchKey}
+        onPreview={(body, ask) => void previewOrders(body, ask)}
+        onClosed={(executionId, total) => {
+          setProblem(null);
+          setRun({ id: executionId, total });
         }}
         onProblem={(code, message, status) => {
           setProblem({ status, code, message });

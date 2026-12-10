@@ -4,6 +4,7 @@
  * asks the broker for margin (R9.3, ≤ 2 calls), records the spread, then stores the exact items with a batch number (R9.1) in one
  * transaction with its audit row. Execute (executions.ts) re-checks the market, the spread and the margin before anything is sent.
  */
+import { expiryProblem } from "@/domain/expiry";
 import { z } from "zod";
 import { buildMarketBatch, type EntryDraft, type EntryItem, type MarketBatchRequest } from "@/domain/entries";
 import { buildLadder, type LadderDraft, type LadderItem, type LadderRequest } from "@/domain/ladder";
@@ -193,6 +194,10 @@ export async function createEntryPlan(
         message: "The last price is too old to check against (market closed or feed lagging). Try again.",
       },
     };
+  }
+  if (body.action === "ladder") {
+    const problem = expiryProblem(body.expiry, ctx.spec, now);
+    if (problem !== null) return { ok: false, error: { code: "VALIDATION", message: problem } };
   }
   const acct = {
     equity: ctx.account.equity,

@@ -15,6 +15,7 @@ export interface TerminalStatePort {
 }
 
 export interface TradeOptionsPort {
+  readonly fillingModes?: string[];
   readonly magic: number;
   readonly comment: string;
   readonly clientId: string;

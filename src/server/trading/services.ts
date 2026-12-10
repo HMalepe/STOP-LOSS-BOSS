@@ -30,6 +30,8 @@ export interface EntryConfig {
   readonly commissionPerLot: number;
   /** R9.1: APP_MAGIC_PREFIX. */
   readonly magicPrefix: number;
+  /** R9.11: a market fill this many points from the quoted price halts the rest of the batch. */
+  readonly maxFillDriftPoints: number;
   readonly spread: SpreadConfig;
   readonly sampler: SpreadSampler;
 }
@@ -197,6 +199,7 @@ export function entryConfig(env: Env): EntryConfig {
     },
     commissionPerLot: env.COMMISSION_PER_LOT,
     magicPrefix: env.APP_MAGIC_PREFIX,
+    maxFillDriftPoints: env.MAX_FILL_DRIFT_POINTS,
     spread: {
       ...DEFAULT_SPREAD,
       k: env.SPREAD_GUARD_K,

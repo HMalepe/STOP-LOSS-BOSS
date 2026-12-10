@@ -62,9 +62,14 @@ export async function verifyEntryStop(
   if (ticket === undefined) return res;
 
   let tick: number;
+  let openPrice: number | undefined;
   const readStop = async (): Promise<number | null | undefined> => {
     // undefined = the entity isn't on the book (closed or triggered meanwhile): no naked exposure to guard.
-    if (isMarket) return (await ctx.broker.getPositions()).find((p) => p.id === ticket)?.sl;
+    if (isMarket) {
+      const p = (await ctx.broker.getPositions()).find((x) => x.id === ticket);
+      if (p !== undefined) openPrice = p.openPrice;
+      return p?.sl;
+    }
     return (await ctx.broker.getOrders()).find((o) => o.id === ticket)?.sl;
   };
   let current: number | null | undefined;
@@ -95,7 +100,27 @@ export async function verifyEntryStop(
           : `${res.message}; but it was not on the book when its stop was checked: check it in MT5`,
     };
   }
-  if (sameLevel(current, want, tick)) return res;
+  // R9.11: how far from the quote did this market order actually fill?
+  const guard = item.op === "market" ? item.drift : undefined;
+  const drift =
+    guard === undefined || openPrice === undefined
+      ? undefined
+      : Math.round(Math.abs(openPrice - guard.expected) / guard.point);
+  const withDrift = (r: ItemResult): ItemResult => {
+    if (drift === undefined || guard === undefined) return r;
+    const over = drift > guard.maxPoints;
+    return {
+      ...r,
+      driftPoints: drift,
+      ...(over
+        ? {
+            driftExceeded: true,
+            message: `${r.message}; filled ${String(drift)} points from the quoted price (limit ${String(guard.maxPoints)})`,
+          }
+        : {}),
+    };
+  };
+  if (sameLevel(current, want, tick)) return withDrift(res);
 
   // A pending order can't be modified through the broker interface: it is cancelled (safe) rather than left to fill without its stop.
   if (isMarket) {
@@ -106,11 +131,11 @@ export async function verifyEntryStop(
         try {
           const now = await readStop();
           if (now === undefined || sameLevel(now, want, tick)) {
-            return {
+            return withDrift({
               ...res,
               message: "done (its stop was missing and has been set)",
               attempts: res.attempts,
-            };
+            });
           }
         } catch {
           // fall through to the next attempt, then the close

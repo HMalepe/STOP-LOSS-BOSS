@@ -18,6 +18,7 @@ import { decideModify, marketFrom, quoteProblems } from "@/domain/rules";
 import type { PlanItem, Skipped } from "@/domain/types";
 import { ceilCents, riskToSl, type EntryItem } from "@/domain/entries";
 import type { LadderItem } from "@/domain/ladder";
+import { fillingFor } from "@/domain/fill";
 import { entryDrift } from "@/domain/entryDrift";
 import { batchTags } from "@/domain/batch";
 import { spreadVerdict } from "@/domain/spreadGuard";
@@ -356,12 +357,27 @@ export async function entryRun(
       : entry.expiry.type === "SPECIFIED"
         ? { type: "SPECIFIED", time: entry.expiry.time ?? "" }
         : { type: entry.expiry.type };
+  const fills = fillingFor(ctx.spec);
   const run: ExecItem[] = items.map((i) => {
     const tags = batchTags(svc.entry.magicPrefix, batchSeq, i.index);
     return i.op === "market"
       ? {
           op: "market",
-          req: { symbol: i.symbol, side: i.side, volume: i.volume, sl: i.sl, tp: i.tp, ...tags },
+          req: {
+            symbol: i.symbol,
+            side: i.side,
+            volume: i.volume,
+            sl: i.sl,
+            tp: i.tp,
+            ...tags,
+            ...(fills === null ? {} : { fillingModes: fills }),
+          },
+          // R9.11: judged against the quote this very run was cleared on.
+          drift: {
+            expected: i.side === "BUY" ? ctx.quote.ask : ctx.quote.bid,
+            point: ctx.spec.point,
+            maxPoints: svc.entry.maxFillDriftPoints,
+          },
         }
       : {
           op: "pending",

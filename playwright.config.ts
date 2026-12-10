@@ -5,7 +5,9 @@ const PORT = 3100;
 
 export default defineConfig({
   testDir: "tests/e2e",
-  fullyParallel: true,
+  // The specs share one server and one book (batches, history): run them one at a time so they can't see each other's orders.
+  fullyParallel: false,
+  workers: 1,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",

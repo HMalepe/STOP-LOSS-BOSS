@@ -130,6 +130,8 @@ export const metaApiSpec = z
     minVolume: z.number(),
     maxVolume: z.number(),
     volumeStep: z.number(),
+    allowedExpirationModes: z.array(z.string()).optional(),
+    fillingModes: z.array(z.string()).optional(),
   })
   .transform((s): SymbolSpec => ({
     symbol: s.symbol,
@@ -142,6 +144,8 @@ export const metaApiSpec = z
     volumeMin: s.minVolume,
     volumeMax: s.maxVolume,
     volumeStep: s.volumeStep,
+    ...(s.allowedExpirationModes === undefined ? {} : { expirationModes: s.allowedExpirationModes }),
+    ...(s.fillingModes === undefined ? {} : { fillingModes: s.fillingModes }),
   }));
 
 export const metaApiPrice = z

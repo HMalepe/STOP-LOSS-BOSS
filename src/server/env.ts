@@ -70,6 +70,8 @@ const schema = z
     // Adaptive spread guard (R9.4b).
     SPREAD_GUARD_K: z.coerce.number().min(1.5).max(20).default(3),
     SPREAD_WINDOW_SEC: int(30, 3600, 300),
+    // R9.11: on market execution slippage is ignored by the broker, so a fill this far (points) from the quote stops the batch.
+    MAX_FILL_DRIFT_POINTS: int(1, 100_000, 50),
 
     // Batch identity (R9.1): prefix × 10^9 + batchSeq must stay below 2^53.
     APP_MAGIC_PREFIX: int(1, 9_007_198, 7731),

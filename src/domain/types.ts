@@ -28,6 +28,13 @@ export interface SymbolSpec {
   readonly volumeMin: number;
   readonly volumeMax: number;
   readonly volumeStep: number;
+  /**
+   * MT5 SYMBOL_EXPIRATION_* modes the symbol accepts for pending orders (MetaApi `allowedExpirationModes`).
+   * Absent = the feed didn't say: we don't guess, the broker's own refusal (INVALID_EXPIRATION) is the backstop.
+   */
+  readonly expirationModes?: readonly string[];
+  /** MT5 SYMBOL_FILLING_* modes the symbol accepts (MetaApi `fillingModes`). Absent = not reported. */
+  readonly fillingModes?: readonly string[];
 }
 
 export interface Quote {

@@ -136,6 +136,20 @@ describe("spec, price, account", () => {
     });
   });
 
+  it("R9.12: allowedExpirationModes is carried through when the feed sends it, absent otherwise", () => {
+    const modes = ["SYMBOL_EXPIRATION_GTC", "SYMBOL_EXPIRATION_DAY"];
+    expect(
+      parseOne(metaApiSpec, { ...rawSpec, allowedExpirationModes: modes }, "spec").expirationModes,
+    ).toEqual(modes);
+    expect(parseOne(metaApiSpec, rawSpec, "spec")).not.toHaveProperty("expirationModes");
+  });
+
+  it("R9.11: fillingModes is carried through when reported", () => {
+    const modes = ["SYMBOL_FILLING_FOK", "SYMBOL_FILLING_IOC"];
+    expect(parseOne(metaApiSpec, { ...rawSpec, fillingModes: modes }, "spec").fillingModes).toEqual(modes);
+    expect(parseOne(metaApiSpec, rawSpec, "spec")).not.toHaveProperty("fillingModes");
+  });
+
   it("tickSize 0 falls back to point", () => {
     expect(parseOne(metaApiSpec, { ...rawSpec, tickSize: 0 }, "spec").tickSize).toBe(0.00001);
   });

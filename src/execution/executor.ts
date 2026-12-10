@@ -95,6 +95,7 @@ async function run(items: readonly ExecItem[], deps: ExecuteDeps, out: Channel<E
   let haltedBy: string | undefined;
   const sameRefusal = new Map<number, number>();
   const finish = (r: ItemResult) => {
+    if (haltedBy === undefined && r.driftExceeded === true) haltedBy = "FILL_DRIFT"; // R9.11
     if (
       haltedBy === undefined &&
       r.outcome === "failed" &&
@@ -169,7 +170,9 @@ async function run(items: readonly ExecItem[], deps: ExecuteDeps, out: Channel<E
           "skipped",
           haltedBy === undefined
             ? "aborted before it was sent"
-            : `not sent: the batch stopped after ${haltedBy} (it would fail the same way)`,
+            : haltedBy === "FILL_DRIFT"
+              ? "not sent: the batch stopped because fills were landing too far from the quoted price"
+              : `not sent: the batch stopped after ${haltedBy} (it would fail the same way)`,
         ),
       );
     }

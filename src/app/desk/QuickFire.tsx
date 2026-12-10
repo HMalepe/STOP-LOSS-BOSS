@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type PlanSummary, type PresetRow } from "@/ui/api";
 import { cx } from "@/ui/cx";
 import type { Ask } from "@/ui/logic";
-import { Segmented } from "@/ui/Segmented";
 
 type Side = "BUY" | "SELL";
 
@@ -42,6 +41,9 @@ export function QuickFire({
   const [items, setItems] = useState<readonly PresetRow[] | null>(null);
   const [side, setSide] = useState<Side>("BUY");
   const [firing, setFiring] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [sure, setSure] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -51,7 +53,7 @@ export function QuickFire({
     return () => {
       live = false;
     };
-  }, [refreshKey]);
+  }, [refreshKey, reload]);
 
   const fire = useCallback(
     async (p: PresetRow) => {
@@ -64,6 +66,22 @@ export function QuickFire({
     [side, onPlan, onProblem],
   );
 
+  const unpin = async (p: PresetRow) => {
+    const r = await api.updatePreset(p.id, { pinned: false });
+    if (r.ok) setReload((n) => n + 1);
+    else onProblem(r.code, r.message, r.status);
+  };
+  const remove = async (p: PresetRow) => {
+    if (sure !== p.id) {
+      setSure(p.id); // two taps: a slip can't delete a preset
+      return;
+    }
+    setSure(null);
+    const r = await api.deletePreset(p.id);
+    if (r.ok) setReload((n) => n + 1);
+    else onProblem(r.code, r.message, r.status);
+  };
+
   const mine = (items ?? []).filter((p) => p.pinned && p.recipe.symbol === symbol);
   if (items !== null && mine.length === 0) return null;
 
@@ -74,16 +92,40 @@ export function QuickFire({
           <Zap aria-hidden className="size-3.5" />
           Quick fire
         </h2>
-        <div className="w-40">
-          <Segmented<Side>
-            label="Quick fire side"
-            value={side}
-            onChange={setSide}
-            options={[
-              { value: "BUY", label: "Buy" },
-              { value: "SELL", label: "Sell" },
-            ]}
-          />
+        <div className="flex items-center gap-2">
+          <div role="group" aria-label="Quick fire side" className="grid w-44 grid-cols-2 gap-1">
+            {(["BUY", "SELL"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={side === v}
+                onClick={() => {
+                  setSide(v);
+                }}
+                className={cx(
+                  "min-h-tap rounded-md border text-sm font-semibold transition-colors",
+                  side === v
+                    ? v === "BUY"
+                      ? "border-up bg-up/20 text-up"
+                      : "border-down bg-down/20 text-down"
+                    : "border-line-strong text-muted",
+                )}
+              >
+                {v === "BUY" ? "Buy" : "Sell"}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            aria-pressed={editing}
+            onClick={() => {
+              setEditing(!editing);
+              setSure(null);
+            }}
+            className="min-h-tap rounded-md px-3 text-sm text-muted"
+          >
+            {editing ? "Done" : "Edit"}
+          </button>
         </div>
       </div>
       {items === null ? (
@@ -105,12 +147,42 @@ export function QuickFire({
               >
                 <span className="truncate text-sm font-medium text-text">{p.name}</span>
                 <span className="num text-xs text-muted">
-                  {p.recipe.kind === "market"
-                    ? `${side === "BUY" ? "Buy" : "Sell"} ${String(p.recipe.count)} × ${String(p.recipe.volume)}`
-                    : `Ladder ${p.recipe.type.replace("_", " ").toLowerCase()}`}
+                  {p.recipe.kind === "market" ? (
+                    <>
+                      <span className={side === "BUY" ? "text-up" : "text-down"}>
+                        {side === "BUY" ? "Buy" : "Sell"}
+                      </span>{" "}
+                      {String(p.recipe.count)} × {String(p.recipe.volume)}
+                    </>
+                  ) : (
+                    `Ladder ${p.recipe.type.replace("_", " ").toLowerCase()}`
+                  )}
                   {p.absolute ? " · fixed price" : ""}
                 </span>
               </button>
+              {editing ? (
+                <div className="mt-1 grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void unpin(p)}
+                    aria-label={`Unpin ${p.name}`}
+                    className="min-h-tap rounded-md border border-line-strong text-xs text-muted"
+                  >
+                    Unpin
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void remove(p)}
+                    aria-label={`Delete ${p.name}`}
+                    className={cx(
+                      "min-h-tap rounded-md border text-xs",
+                      sure === p.id ? "border-down bg-down/20 text-down" : "border-line-strong text-muted",
+                    )}
+                  >
+                    {sure === p.id ? "Tap again" : "Delete"}
+                  </button>
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

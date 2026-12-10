@@ -188,6 +188,18 @@ describe("trades: wire format (ADR-0008)", () => {
     expect(conn.cancelOrder).toHaveBeenCalledWith("21");
   });
 
+  it("R9.11: explicit filling modes are passed in the given order; none given = the SDK default (nothing passed)", async () => {
+    const conn = fake();
+    const b = new MetaApiBroker(conn);
+    await b.placeMarket({ ...market, fillingModes: ["ORDER_FILLING_IOC", "ORDER_FILLING_FOK"] });
+    expect(conn.createMarketBuyOrder).toHaveBeenCalledWith("EURUSD", 0.1, 1.08, undefined, {
+      ...tag,
+      fillingModes: ["ORDER_FILLING_IOC", "ORDER_FILLING_FOK"],
+    });
+    await b.placeMarket({ ...market, fillingModes: [] });
+    expect(conn.createMarketBuyOrder).toHaveBeenLastCalledWith("EURUSD", 0.1, 1.08, undefined, tag);
+  });
+
   it("market entries pick the side's method and carry magic, comment and clientId", async () => {
     const conn = fake();
     const b = new MetaApiBroker(conn);
