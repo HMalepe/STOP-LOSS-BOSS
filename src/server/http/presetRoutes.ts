@@ -9,7 +9,7 @@ import {
   presetCreate,
   presetFire,
   presetUpdate,
-  resolveRecipe,
+  tryResolveRecipe,
   updatePreset,
 } from "@/server/trading/presets";
 import { createEntryPlan } from "@/server/trading/entryPlans";
@@ -110,8 +110,9 @@ export function makePresetRoutes(
         return withBroker(services, async (svc) => {
           const symbol = preset.recipe.symbol;
           const [quote, spec] = await Promise.all([svc.broker.getQuote(symbol), svc.specs.get(symbol)]);
-          const plan = resolveRecipe(preset.recipe, quote, spec, body.value.side);
-          const r = await createEntryPlan(svc, deps.db, session.userId, plan, (t, summary) =>
+          const resolved = tryResolveRecipe(preset.recipe, quote, spec, body.value.side);
+          if (!resolved.ok) return fail("VALIDATION", resolved.message);
+          const r = await createEntryPlan(svc, deps.db, session.userId, resolved.body, (t, summary) =>
             audit(
               t,
               auditKey(deps.sessionSecret),

@@ -205,6 +205,45 @@ describe("refusals: zero broker calls, the plan stays runnable", () => {
   });
 });
 
+describe("board review: what runs is exactly what was previewed", () => {
+  it("a changed batch number in the stored plan → refused (hash covers batchSeq), zero calls", async () => {
+    const id = await preview(market());
+    await s.db.query(
+      "update plans set summary = jsonb_set(summary, '{entry,batchSeq}', '999999') where id = $1",
+      [id],
+    );
+    const res = await exec(id);
+    expect([res.status, trades()]).toEqual([500, 0]);
+  });
+
+  it("a changed expiry in the stored ladder → refused (hash covers the expiry), zero calls", async () => {
+    const id = await preview(ladder());
+    await s.db.query(
+      "update plans set summary = jsonb_set(summary, '{entry,expiry}', '{\"type\":\"GTC\"}'::jsonb) where id = $1",
+      [id],
+    );
+    const res = await exec(id);
+    expect([res.status, trades()]).toEqual([500, 0]);
+  });
+
+  it("the kill switch pulled DURING the pre-flight reads still stops the batch before the first order", async () => {
+    const id = await preview(market());
+    const racing = mockServices(s.db, s.clock).svc;
+    const flipping = wrap({
+      getQuote: async (symbol: string) => {
+        const q = await broker.getQuote(symbol);
+        await setKillSwitch(s.deps, true, s.owner);
+        return q;
+      },
+    });
+    const r = makeTradingRoutes(s.guard, () =>
+      Promise.resolve({ ...svc, broker: flipping, runner: racing.runner }),
+    );
+    const res = await exec(id, r);
+    expect([res.status, (await errorOf(res)).code, trades()]).toEqual([423, "TRADING_HALTED", 0]);
+  });
+});
+
 describe("R9.10 a systemic refusal stops the rest", () => {
   it("out of money part-way: later orders are 'not sent', the summary says why, nothing is reported as all done", async () => {
     // The preview's margin check is satisfied by a generous calculator; the account itself then runs dry.

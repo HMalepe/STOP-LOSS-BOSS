@@ -111,6 +111,15 @@ export function itemsHash(items: readonly unknown[]): string {
   return sha256(canonical(items));
 }
 
+/**
+ * What execute checks against. For entries the batch number and the pending expiry are part of what runs
+ * (they decide the magic and the order lifetime), so they are covered too: a tampered row can't change them.
+ */
+export function planHash(items: readonly unknown[], entry?: EntrySummary): string {
+  if (entry === undefined) return itemsHash(items);
+  return sha256(canonical({ items, batchSeq: entry.batchSeq ?? null, expiry: entry.expiry ?? null }));
+}
+
 const cents = (n: number) => Math.round(n * 1e6) / 1e6;
 
 export async function createPlan(

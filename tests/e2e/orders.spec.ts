@@ -23,7 +23,7 @@ test("Orders tab: a market batch needs its stop, previews risk and margin, runs;
   await expect(sheet).toContainText("At risk");
   await expect(sheet).toContainText("Margin");
   await expect(sheet).toContainText("Batch");
-  await sheet.getByRole("button", { name: "Confirm 3" }).click();
+  await sheet.getByRole("button", { name: "Buy 3 EURUSD" }).click();
   await expect(page.getByRole("status").filter({ hasText: "All 3 done" })).toBeVisible();
   await page.getByRole("button", { name: "Done", exact: true }).click();
 
@@ -36,7 +36,7 @@ test("Orders tab: a market batch needs its stop, previews risk and margin, runs;
   await page.getByLabel(/^Stop loss/).fill("150");
   await page.getByRole("button", { name: "Preview ladder" }).click();
   await expect(page.getByRole("dialog")).toContainText("Place 3 BUY LIMIT orders on EURUSD");
-  await page.getByRole("dialog").getByRole("button", { name: "Confirm 3" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Buy 3 EURUSD" }).click();
   await expect(page.getByRole("status").filter({ hasText: "All 3 done" })).toBeVisible();
   await page.getByRole("button", { name: "Done", exact: true }).click();
 

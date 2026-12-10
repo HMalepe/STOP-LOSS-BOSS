@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MockBroker } from "@/broker/MockBroker";
 import { makePresetRoutes } from "@/server/http/presetRoutes";
 import { makeTradingRoutes } from "@/server/http/tradingRoutes";
-import { isAbsolute, MAX_PRESETS, resolveRecipe, type Recipe } from "@/server/trading/presets";
+import {
+  isAbsolute,
+  MAX_PRESETS,
+  resolveRecipe,
+  tryResolveRecipe,
+  type Recipe,
+} from "@/server/trading/presets";
 import type { TradingServices } from "@/server/trading/services";
 import { mockServices } from "../helpers/services";
 import { get, post, signedIn, type SignedIn } from "../helpers/session";
@@ -280,5 +286,29 @@ describe("R9.6 fire builds a FRESH plan from the live quote (OD3/OD4)", () => {
         spec,
       ),
     ).toMatchObject({ from: 2645.1, to: 2641.1 }); // sell types measure from the BID
+  });
+
+  it("a recipe the entry schema refuses today comes back as a message, never a throw (board review)", () => {
+    const quote = { symbol: "XAUUSD", bid: 2650.1, ask: 2650.3, time: 1 };
+    const spec = {
+      symbol: "XAUUSD",
+      digits: 2,
+      point: 0.01,
+      tickSize: 0.01,
+      stopsLevel: 0,
+      freezeLevel: 0,
+      volumeMin: 0.01,
+      volumeMax: 200,
+      volumeStep: 0.01,
+    };
+    const broken: Recipe = {
+      ...grid,
+      from: { mode: "offset", points: -999_999 },
+      to: { mode: "offset", points: -999_999 },
+    };
+    const r = tryResolveRecipe(broken, quote, spec);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toMatch(/can't run against today's market/);
+    expect(tryResolveRecipe(grid, quote, spec).ok).toBe(true);
   });
 });

@@ -33,6 +33,6 @@ test("Quick fire: save a market preset, flip it to SELL, fire it through the nor
   const sheet = page.getByRole("dialog");
   await expect(sheet).toContainText("Sell 2 EURUSD orders at market");
   await expect(sheet).toContainText("At risk");
-  await sheet.getByRole("button", { name: "Confirm 2" }).click();
+  await sheet.getByRole("button", { name: "Sell 2 EURUSD" }).click();
   await expect(page.getByRole("status").filter({ hasText: "All 2 done" })).toBeVisible();
 });

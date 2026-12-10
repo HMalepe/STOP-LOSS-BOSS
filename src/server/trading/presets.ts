@@ -91,6 +91,31 @@ export function resolveRecipe(r: Recipe, quote: Quote, spec: SymbolSpec, side?: 
   return entryBody.parse({ action: "ladder", ...rest, from: edge(from), to: edge(to) });
 }
 
+/**
+ * Firing a saved recipe against today's market can produce a body the entry schema refuses (a ladder edge that
+ * rounds to a non-positive price, a recipe saved before a limit changed). That is a 422 for the owner, not a 500.
+ */
+export function tryResolveRecipe(
+  r: Recipe,
+  quote: Quote,
+  spec: SymbolSpec,
+  side?: "BUY" | "SELL",
+): { readonly ok: true; readonly body: EntryBody } | { readonly ok: false; readonly message: string } {
+  try {
+    return { ok: true, body: resolveRecipe(r, quote, spec, side) };
+  } catch (e) {
+    if (e instanceof z.ZodError) {
+      const first = e.issues[0];
+      const where = first === undefined || first.path.length === 0 ? "" : ` (${first.path.join(".")})`;
+      return {
+        ok: false,
+        message: `This preset can't run against today's market${where}: ${first?.message ?? "invalid"}.`,
+      };
+    }
+    throw e;
+  }
+}
+
 function stripKind<T extends { kind: string }>(r: T): Omit<T, "kind"> {
   const copy: Partial<T> = { ...r };
   delete copy.kind;

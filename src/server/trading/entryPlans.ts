@@ -14,7 +14,7 @@ import type { Position, Quote, SymbolSpec } from "@/domain/types";
 import type { AccountInfo } from "@/broker/BrokerProvider";
 import type { Db } from "../db/sql";
 import {
-  itemsHash,
+  planHash,
   MAX_QUOTE_AGE_MS,
   PLAN_TTL_MS,
   type CreatePlanResult,
@@ -304,7 +304,7 @@ export async function createEntryPlan(
         d.symbol,
         JSON.stringify(body),
         JSON.stringify(items),
-        itemsHash(items),
+        planHash(items, withSeq.entry),
         JSON.stringify(withSeq),
         new Date(now).toISOString(),
         expiresAt,

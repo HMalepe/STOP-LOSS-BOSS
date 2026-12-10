@@ -590,7 +590,11 @@ export function Desk({
         <ConfirmSheet
           plan={sheet}
           mode={mode}
-          confirmLabel={`Confirm ${String(sheet.count)}`}
+          confirmLabel={
+            pending?.plan.entry === undefined
+              ? `Confirm ${String(sheet.count)}`
+              : `${pending.plan.entry.side === "BUY" ? "Buy" : "Sell"} ${String(sheet.count)} ${pending.plan.symbol}`
+          }
           busy={executing}
           onCancel={() => {
             setPending(null);

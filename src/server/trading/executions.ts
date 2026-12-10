@@ -33,7 +33,7 @@ import { sha256 } from "../auth/crypto";
 import type { Db } from "../db/sql";
 import { killSwitchState, tradingGate, type TradingAction } from "../killSwitch";
 import { tradingModeGate } from "../tradingMode";
-import { isPlanItem, itemsHash, MAX_QUOTE_AGE_MS, type StoredPlan } from "./plans";
+import { isPlanItem, MAX_QUOTE_AGE_MS, planHash, type StoredPlan } from "./plans";
 import type { TradingServices } from "./services";
 
 /** Non-negotiable 7 in the database: flipping the plan and inserting its execution happen together, once. */
@@ -296,6 +296,17 @@ export async function entryRun(
       message: `Free margin is now ${ctx.account.freeMargin.toFixed(2)}, below the ${entry.margin.required.toFixed(2)} this batch needs. Nothing was sent. Preview again.`,
     });
   }
+  if (entry.expiry?.type === "SPECIFIED") {
+    // R9.12: an empty, unreadable or already-past expiry would be sent to the broker as-is. Never.
+    const at = entry.expiry.time === undefined ? Number.NaN : Date.parse(entry.expiry.time);
+    if (!Number.isFinite(at) || at <= svc.clock.now()) {
+      return refuse({
+        code: "INTERNAL",
+        message:
+          "The pending orders' expiry time is missing or already in the past. Nothing was sent. Preview again.",
+      });
+    }
+  }
   const expiry: PendingExpiry | undefined =
     entry.expiry === undefined
       ? undefined
@@ -355,7 +366,7 @@ export async function startExecution(
   }
   const refused = await gates(svc, db, plan.summary.action);
   if (refused !== null) return { ok: false, ...refused };
-  if (itemsHash(plan.items) !== plan.inputHash) {
+  if (planHash(plan.items, plan.summary.entry) !== plan.inputHash) {
     return {
       ok: false,
       code: "INTERNAL",
@@ -366,6 +377,11 @@ export async function startExecution(
   const drift = isEntry ? await entryRun(svc, plan) : await driftGuard(svc, plan);
   if (!drift.ok) return { ok: false, ...drift.refusal };
   const { skipped } = drift;
+
+  // The checks above took time (broker reads): the owner may have pulled the kill switch meanwhile. Look again
+  // immediately before the first order goes out.
+  const lateHalt = await gates(svc, db, plan.summary.action);
+  if (lateHalt !== null) return { ok: false, ...lateHalt };
 
   let started;
   try {
