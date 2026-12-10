@@ -104,7 +104,16 @@ our limiter at 90% of that (4,500 / 10 s), 16 in flight.
 | Close-now | 1,000 | 1,000 | 22.1 s | 45 | 113 / 447 ms | 42 | 0 | 0 |
 | Bulk SL, end to end (snapshot → buildPlan → execute) | 1,000 | 1,000 | 22.4 s | 45 | 122 / 496 ms | 58 | 0 | 0 |
 | Entries, 10% lost replies (late or never) | 200 | 200 | 8.1 s | 25 | 139 / 555 ms | 7 | 0 | 0 |
+| **Order Desk** market batch, clean (buildMarketBatch → tags → execute → stop check) | 100 | 100 | 1.2 s | 80 | 108 / 495 ms | 0 | 0 | 0 |
+| **Order Desk** market batch, 5% requotes + 10% lost replies | 100 | 100 | 4.4 s | 23 | 131 / 421 ms | 3 | 0 | 0 |
 
-Preview (buildPlan for 1,000 positions): 5.9 ms CPU, budget 800 ms. 100 items finish in about 2.5 s (budget 5 s).
+Preview (buildPlan for 1,000 positions): 5.9 ms CPU, budget 800 ms. Preview (buildMarketBatch for 100 entries, risk and margin maths): 0.9 ms CPU. 100 items finish in about 2.5 s (budget 5 s).
 **Conclusion:** at 1,000 items we are credit-bound, not code-bound, exactly as predicted. The 10% safety margin costs ~2 s.
 The only way to go materially faster on close-now is fewer requests, see ADR-0010.
+
+### Phase 08 note (Order Desk, `pnpm load`, same setup)
+A clean 100-entry batch is not credit-bound (1,000 credits fits inside one 4,500-credit window), so it is limited by call latency
+and concurrency: 1.2 s. With 10% lost replies the executor waits out the settle window before it reconciles by magic + clientId,
+which is what takes it to 4.4 s, still inside the 5 s budget. In both runs every position carries its stop (R5.3b) and decodes to
+the one batch number, so `groupBatches` reads the whole thing back as a single batch of 100 with 0 without a stop.
+Not yet measured: R9.7 per-wave margin/spread re-checks (not built), and live MetaApi latency (needs a demo account, owner's call).

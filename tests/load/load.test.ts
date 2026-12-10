@@ -6,6 +6,9 @@
 import { describe, expect, it } from "vitest";
 import { MockBroker } from "@/broker/MockBroker";
 import { LOCAL_CODE, RETCODE } from "@/broker/retcodes";
+import { batchTags, decodeMagic } from "@/domain/batch";
+import { groupBatches } from "@/domain/batches";
+import { buildMarketBatch } from "@/domain/entries";
 import { buildPlan } from "@/domain/plan";
 import type { SymbolSpec } from "@/domain/types";
 import { execute } from "@/execution/executor";
@@ -251,5 +254,74 @@ describe("pnpm load", () => {
     expect(summary.unknown).toBeGreaterThan(0);
     for (const r of results.filter((x) => x.outcome === "unknown")) expect(r.attempts).toBe(1);
     expect(summary.done + summary.unknown).toBe(100);
+  }, 120_000);
+
+  /** The Phase 08 path: buildMarketBatch (risk, margin maths) → batch tags (R9.1) → executor with the R5.3b stop check. */
+  async function marketBatch(w: ReturnType<typeof world>, count: number, seq: number) {
+    const [spec, quote] = await w.s.run(
+      Promise.all([w.broker.getSymbolSpec("EURUSD"), w.broker.getQuote("EURUSD")]),
+    );
+    const t0 = performance.now();
+    const built = buildMarketBatch(
+      { symbol: "EURUSD", side: "BUY", count, volume: 0.05, sl: { mode: "points", points: 150 } },
+      { spec, quote },
+      { maxOrders: 1_000, maxTotalLots: 1_000, maxRiskPct: 50 },
+      { equity: 50_000_000, hedging: true, commissionPerLot: 0 },
+    );
+    const previewMs = performance.now() - t0;
+    if (!built.ok) throw new Error(built.error.message);
+    const items: ExecItem[] = built.plan.items.map((i) => {
+      const tags = batchTags(7731, seq, i.index);
+      return {
+        op: "market",
+        req: { symbol: i.symbol, side: i.side, volume: i.volume, sl: i.sl, tp: i.tp, ...tags },
+      };
+    });
+    return { items, previewMs };
+  }
+
+  it("Order Desk: 100 market entries, full pipeline (preview maths → tags → execute → stop check), clean broker", async () => {
+    const w = world(505);
+    const { items, previewMs } = await marketBatch(w, 100, 12);
+    const { summary, results } = await run(items, w);
+    const positions = await w.s.run(w.broker.getPositions());
+    const row = report("market batch 100 (clean)", w, summary, results, landings(w));
+    process.stdout.write(`preview (buildMarketBatch, real CPU time): ${previewMs.toFixed(1)} ms\n`);
+
+    expect(summary.done).toBe(100);
+    expect(row.duplicates).toBe(0);
+    expect(row["429s from broker"]).toBe(0);
+    expect(row["total (s)"]).toBeLessThan(5); // 09-PERFORMANCE: 100 items in under 5 s
+    expect(previewMs).toBeLessThan(800);
+    // Every entry carries its stop (non-negotiable 9) and its batch identity (R9.1); the book reads back as ONE batch of 100.
+    expect(positions).toHaveLength(100);
+    expect(positions.every((p) => p.sl !== null)).toBe(true);
+    expect(
+      positions.every((p) => {
+        const d = decodeMagic(p.magic, 7731);
+        return d.app && d.batchSeq === 12;
+      }),
+    ).toBe(true);
+    const batches = groupBatches(positions, [], 7731);
+    expect(batches).toHaveLength(1);
+    expect(batches[0]?.positions).toMatchObject({ count: 100, withoutStop: 0 });
+  }, 120_000);
+
+  it("Order Desk: 100 market entries with 5% requotes and 10% lost replies → no duplicates, no naked position", async () => {
+    const w = world(606, {
+      lostReplyRate: 0.1,
+      lostReplyDelayMs: 3_000,
+      faults: { market: [{ rate: 0.05, code: RETCODE.REQUOTE }] },
+    });
+    const { items } = await marketBatch(w, 100, 13);
+    const { summary, results } = await run(items, w);
+    const positions = await w.s.run(w.broker.getPositions());
+    const row = report("market batch 100 (requotes + lost replies)", w, summary, results, landings(w));
+
+    expect(row.duplicates).toBe(0);
+    expect(summary.done + summary.unknown + summary.failed).toBe(100);
+    expect(positions.every((p) => p.sl !== null)).toBe(true); // R5.3b: never a naked entry
+    expect(results.every((r) => r.attempts <= 3)).toBe(true);
+    expect(row["429s from broker"]).toBe(0);
   }, 120_000);
 });
