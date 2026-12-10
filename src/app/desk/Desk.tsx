@@ -31,6 +31,7 @@ import { StatusBadge } from "@/ui/StatusBadge";
 import { useToast } from "@/ui/Toast";
 import { useNow } from "@/ui/useNow";
 import { OrdersTab } from "./OrdersTab";
+import { QuickFire } from "./QuickFire";
 import { useDeskData, useRun } from "./useDesk";
 
 type Tab = "trigger" | "levels" | "orders" | "helpers";
@@ -74,6 +75,7 @@ export function Desk({
   const [previewing, setPreviewing] = useState(false);
   const [problem, setProblem] = useState<ApiError | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [presetsKey, setPresetsKey] = useState(0);
   const [executing, setExecuting] = useState(false);
   const [run, setRun] = useState<{ id: string; total: number } | null>(null);
   const live = useRun(run?.id ?? null, run?.total ?? 0);
@@ -389,6 +391,18 @@ export function Desk({
         </div>
       ) : null}
 
+      <QuickFire
+        symbol={symbol}
+        blocked={blocked}
+        refreshKey={presetsKey}
+        onPlan={(plan, ask) => {
+          setProblem(null);
+          setPending({ plan, ask });
+        }}
+        onProblem={(code, message, status) => {
+          setProblem({ status, code, message });
+        }}
+      />
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <div className="flex-1">
@@ -497,6 +511,10 @@ export function Desk({
             onPreview={(body, ask) => void previewOrders(body, ask)}
             onInvalid={(message) => {
               setProblem({ status: 400, code: "VALIDATION", message });
+            }}
+            onSaved={(name) => {
+              setPresetsKey((k) => k + 1);
+              toast(`Saved “${name}” to Quick fire.`);
             }}
           />
         ) : (

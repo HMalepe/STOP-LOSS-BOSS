@@ -4,6 +4,7 @@ import {
   cancelBody,
   ladderBody,
   marketBody,
+  marketPreset,
   parseDecimal,
   parseWhole,
   type Built,
@@ -241,5 +242,32 @@ describe("sentences and sheet rows", () => {
     expect(rows.find((r) => r.label === "Expires")?.value).toBe("2030-01-01T00:00:00.000Z");
     expect(entryRows({ ...base, action: "cancel", count: 1 }, "USD")).toEqual([]);
     expect(money(1234.5, "USD")).toBe("1,234.50 USD");
+  });
+});
+
+describe("market preset (R9.6)", () => {
+  it("saves exactly what would be previewed, as a pinned market recipe with no action key", () => {
+    const r = marketPreset("EURUSD", "  Scalp  ", market);
+    expect(r).toEqual({
+      ok: true,
+      body: {
+        name: "Scalp",
+        pinned: true,
+        recipe: {
+          kind: "market",
+          symbol: "EURUSD",
+          side: "BUY",
+          count: 20,
+          volume: 0.05,
+          sl: { mode: "points", points: 150 },
+        },
+      },
+    });
+  });
+  it("needs a name, and refuses whatever a preview would refuse (no silent stop-less preset)", () => {
+    expect(msg(marketPreset("EURUSD", "  ", market))).toMatch(/name/);
+    expect(msg(marketPreset("EURUSD", "x", { ...market, slPoints: "" }))).toMatch(/No stop/);
+    const noStop = marketPreset("EURUSD", "x", { ...market, slPoints: "", noStop: true });
+    expect(noStop.ok && (noStop.body.recipe as { noStop: boolean }).noStop).toBe(true);
   });
 });

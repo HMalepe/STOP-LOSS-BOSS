@@ -8,6 +8,7 @@ import type { Ask } from "@/ui/logic";
 import {
   cancelBody,
   isBuy,
+  marketPreset,
   ladderBody,
   marketBody,
   type Built,
@@ -147,6 +148,7 @@ export function OrdersTab({
   busy,
   onPreview,
   onInvalid,
+  onSaved,
 }: {
   readonly symbol: string;
   readonly digits: number;
@@ -156,7 +158,11 @@ export function OrdersTab({
   readonly busy: boolean;
   readonly onPreview: (body: Record<string, unknown>, ask: Ask) => void;
   readonly onInvalid: (message: string) => void;
+  /** A preset was saved and pinned: the Quick-fire strip should reload. */
+  readonly onSaved: (name: string) => void;
 }) {
+  const [presetName, setPresetName] = useState("");
+  const [saving, setSaving] = useState(false);
   const [kind, setKind] = useState<Kind>("market");
   const [m, setM] = useState<MarketForm>(MARKET0);
   const [l, setL] = useState<LadderForm>(LADDER0);
@@ -183,6 +189,21 @@ export function OrdersTab({
   // A pick that vanished (cancelled elsewhere) falls back to "everything pending".
   const mine = (batches ?? []).filter((b) => b.symbols.includes(symbol) && b.orders.count > 0);
   const picked = batch !== null && mine.some((b) => b.batchSeq === batch) ? batch : null;
+
+  const savePreset = async () => {
+    const built = marketPreset(symbol, presetName, m);
+    if (!built.ok) {
+      onInvalid(built.message);
+      return;
+    }
+    setSaving(true);
+    const r = await api.savePreset(built.body);
+    setSaving(false);
+    if (r.ok) {
+      setPresetName("");
+      onSaved(r.data.name);
+    } else onInvalid(r.message);
+  };
 
   const go = (built: Built, askFor: Ask) => {
     if (built.ok) onPreview(built.body, askFor);
@@ -271,6 +292,23 @@ export function OrdersTab({
           >
             Preview {m.side === "BUY" ? "buys" : "sells"}
           </Button>
+          <div className="flex items-end gap-2 border-t border-line pt-4">
+            <label className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <span className="eyebrow">Save as quick-fire preset</span>
+              <input
+                value={presetName}
+                maxLength={40}
+                placeholder="e.g. Scalp 10 × 0.05"
+                onChange={(e) => {
+                  setPresetName(e.target.value);
+                }}
+                className={INPUT}
+              />
+            </label>
+            <Button loading={saving} onClick={() => void savePreset()}>
+              Save
+            </Button>
+          </div>
         </div>
       ) : kind === "ladder" ? (
         <div className="flex flex-col gap-4">

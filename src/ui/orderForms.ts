@@ -150,3 +150,17 @@ export function cancelBody(symbol: string, side: "ALL" | "BUY" | "SELL", batch: 
 }
 
 export const isBuy = (t: LadderType) => t.startsWith("BUY");
+
+/**
+ * Save the Market form as a preset (R9.6): the same parsing as a preview, so a recipe can't be saved that couldn't be previewed.
+ * Market recipes are points only, so nothing in them can go stale.
+ */
+export function marketPreset(symbol: string, name: string, f: MarketForm): Built {
+  const n = name.trim();
+  if (n === "") return bad("Give the preset a name.");
+  const b = marketBody(symbol, f);
+  if (!b.ok) return b;
+  const rest = { ...b.body };
+  delete rest.action;
+  return { ok: true, body: { name: n, pinned: true, recipe: { kind: "market", ...rest } } };
+}

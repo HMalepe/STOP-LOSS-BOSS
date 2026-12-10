@@ -59,6 +59,23 @@ export interface EntrySummary {
   readonly duplicatesRemoved?: number;
   readonly batchSeq?: number;
 }
+/** A saved recipe (R9.6). Offsets, never stale prices; `absolute` flags a recipe holding a typed price. */
+export interface PresetRow {
+  readonly id: string;
+  readonly name: string;
+  readonly pinned: boolean;
+  readonly sort: number;
+  readonly absolute: boolean;
+  readonly recipe:
+    | {
+        readonly kind: "market";
+        readonly symbol: string;
+        readonly side: "BUY" | "SELL";
+        readonly count: number;
+        readonly volume: number;
+      }
+    | { readonly kind: "ladder"; readonly symbol: string; readonly type: string };
+}
 export interface BatchRow {
   readonly batchSeq: number;
   readonly magic: number;
@@ -93,6 +110,7 @@ export interface PlanSummary {
     readonly asTP?: number;
     readonly cancels?: number;
     readonly totalLots?: number;
+    readonly prices?: readonly number[];
   };
   readonly warnings: readonly string[];
 }
@@ -173,6 +191,10 @@ export const api = {
       `/api/plans/${planId}/execute`,
       {},
     ),
+  presets: () => call<{ items: PresetRow[] }>("/api/presets"),
+  savePreset: (body: unknown) => post<PresetRow>("/api/presets", body),
+  firePreset: (id: string, side?: "BUY" | "SELL") =>
+    post<PlanSummary>(`/api/presets/${id}/fire`, side === undefined ? {} : { side }),
   batches: () => call<{ items: BatchRow[] }>("/api/batches"),
   retryFailed: (executionId: string) => post<PlanSummary>(`/api/executions/${executionId}/retry-failed`, {}),
   closeNow: (symbol: string) =>
