@@ -679,7 +679,7 @@ describe("ADR-0009: entries with an unknown outcome are never doubled", () => {
     expect((await collect([market("c14")], t.deps, t.s)).results[0]?.message).toMatch(/\(plain\)/);
   });
 
-  it("R6.7: a partial entry fill is done but flagged", async () => {
+  it("R6.7 + R5.3b: a partial fill whose ticket is not on the book is unknown (its stop can't be verified), and keeps the partial-fill note", async () => {
     const { s, broker, deps } = setup();
     scripted(broker, "placeMarket", {
       op: "market",
@@ -690,12 +690,10 @@ describe("ADR-0009: entries with an unknown outcome are never doubled", () => {
       positionId: "77",
     });
     const { results } = await collect([market("c15")], deps, s);
-    expect(results[0]).toMatchObject({
-      outcome: "done",
-      partial: true,
-      message: "partially filled (R6.7), volume unknown: check",
-      positionId: "77",
-    });
+    expect(results[0]).toMatchObject({ outcome: "unknown", partial: true, positionId: "77" });
+    expect(results[0]?.message).toMatch(
+      /partially filled \(R6\.7\), volume unknown: check; but it was not on the book/,
+    );
   });
 
   it("R6.7: a partial fill reports the volume that actually filled", async () => {

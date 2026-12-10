@@ -136,7 +136,7 @@ describe("R5.3b stop verification", () => {
     );
   });
 
-  it("a position already closed by the broker (stop hit) is not an error", async () => {
+  it("a position that is not on the book when checked is `unknown`, never `done` (can't tell closed from lagging)", async () => {
     const { s, broker, deps } = setup();
     dropStopOnFill(broker);
     const real = broker.getPositions.bind(broker);
@@ -145,7 +145,35 @@ describe("R5.3b stop verification", () => {
       return real();
     });
     const [r] = await run([market()], deps, s);
+    expect(r?.outcome).toBe("unknown");
+    expect(r?.message).toMatch(/not on the book.*check it in MT5/);
+  });
+
+  it("a book that LAGS the trade reply: the ticket shows up on a later look and its missing stop is repaired", async () => {
+    const { s, broker, deps } = setup();
+    dropStopOnFill(broker);
+    const real = broker.getPositions.bind(broker);
+    let reads = 0;
+    vi.spyOn(broker, "getPositions").mockImplementation(async () => {
+      reads++;
+      return reads <= 2 ? [] : real();
+    });
+    const [r] = await run([market()], deps, s);
     expect(r?.outcome).toBe("done");
+    expect(r?.message).toMatch(/stop was missing and has been set/);
+    expect((await real())[0]?.sl).toBe(1.0845);
+  });
+
+  it("a reply with only an orderId (positionId is optional in MetaApi) is still verified as the position", async () => {
+    const { s, broker, deps } = setup();
+    const orig = broker.placeMarket.bind(broker);
+    vi.spyOn(broker, "placeMarket").mockImplementation(async (req) => {
+      const { positionId, ...rest } = await orig({ ...req, sl: null }); // fills without its stop, replies without positionId
+      return { ...rest, ...(positionId === undefined ? {} : { orderId: positionId }) };
+    });
+    const [r] = await run([market()], deps, s);
+    expect(r?.outcome).toBe("done");
+    expect(r?.message).toMatch(/stop was missing and has been set/);
   });
 
   it("a stop within one tick of the request counts as set (float representation can't flip it)", async () => {

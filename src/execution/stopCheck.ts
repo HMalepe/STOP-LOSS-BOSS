@@ -4,17 +4,26 @@
  * one tick is repaired at once (an urgent-lane modify, twice at most); if it can't be, the position is closed by ticket (a pending order is
  * cancelled) and the item FAILS, saying so. If even that fails, the item is `unknown` with a loud message: it is open without its stop.
  * Reads come from the terminal state (0 credits); only the repair, the close or the cancel spend credits.
+ * A ticket that is not on the book at the first read is re-read a few times: the terminal state can lag the trade reply, and a fresh
+ * fill that is merely not listed yet must never pass as "verified". Still absent after that → `unknown`, check it in MT5.
  */
 import type { BrokerProvider, TradeResult } from "@/broker/BrokerProvider";
+import { RETCODE } from "@/broker/retcodes";
 import type { CreditLimiter } from "./rateLimiter";
 import type { ExecItem, ItemResult } from "./types";
 
 type EntryItem = Extract<ExecItem, { op: "market" | "pending" }>;
 
+/** How long to wait for a just-filled ticket to show up on the book before saying it could not be verified. */
+export const ABSENT_POLLS = 4;
+export const ABSENT_INTERVAL_MS = 300;
+
 export interface StopCheckCtx {
   readonly broker: BrokerProvider;
   readonly limiter: CreditLimiter;
   readonly costPerTrade?: number;
+  /** Virtual or real time for the re-reads. Without one, a missing ticket is not waited for. */
+  readonly scheduler?: { sleep(ms: number): Promise<void> };
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -40,8 +49,16 @@ export async function verifyEntryStop(
 ): Promise<ItemResult> {
   const want = item.req.sl;
   if (want === null) return res; // R9.2b: the owner chose no stop. Nothing was requested, nothing to verify.
-  const isMarket = item.op === "market";
-  const ticket = isMarket ? res.positionId : res.orderId;
+  // MetaApi documents positionId AND orderId as optional on a trade reply; in hedging a market order's orderId is the position's ticket.
+  // A pending order that already triggered (found by reconcile) is a position now, so verify it as one.
+  const positionTicket =
+    item.op === "market"
+      ? (res.positionId ?? res.orderId)
+      : res.orderId === undefined
+        ? res.positionId
+        : undefined;
+  const isMarket = positionTicket !== undefined;
+  const ticket = positionTicket ?? res.orderId;
   if (ticket === undefined) return res;
 
   let tick: number;
@@ -54,6 +71,10 @@ export async function verifyEntryStop(
   try {
     tick = (await ctx.broker.getSymbolSpec(item.req.symbol)).tickSize;
     current = await readStop();
+    for (let poll = 1; current === undefined && poll < ABSENT_POLLS && ctx.scheduler !== undefined; poll++) {
+      await ctx.scheduler.sleep(ABSENT_INTERVAL_MS);
+      current = await readStop();
+    }
   } catch (e) {
     // Keep what we already knew (a partial fill, a late confirmation) and add that the stop is unverified.
     const warn = `its stop couldn't be verified (${errText(e)}): check it in MT5`;
@@ -63,7 +84,18 @@ export async function verifyEntryStop(
       message: res.message === "done" ? `placed, but ${warn}` : `${res.message}; but ${warn}`,
     };
   }
-  if (current === undefined || sameLevel(current, want, tick)) return res;
+  if (current === undefined) {
+    // Not on the book after several looks: closed meanwhile, OR the book is lagging and it is open without its stop. Can't tell, so say so.
+    return {
+      ...res,
+      outcome: "unknown",
+      message:
+        res.message === "done"
+          ? "placed, but it was not on the book when its stop was checked: check it in MT5"
+          : `${res.message}; but it was not on the book when its stop was checked: check it in MT5`,
+    };
+  }
+  if (sameLevel(current, want, tick)) return res;
 
   // A pending order can't be modified through the broker interface: it is cancelled (safe) rather than left to fill without its stop.
   if (isMarket) {
@@ -86,7 +118,7 @@ export async function verifyEntryStop(
       }
     }
     const closed = await spend(ctx, () => ctx.broker.closePosition(ticket));
-    return closed.ok || closed.code === 10036
+    return closed.ok || closed.code === RETCODE.POSITION_CLOSED
       ? {
           ...res,
           outcome: "failed",
