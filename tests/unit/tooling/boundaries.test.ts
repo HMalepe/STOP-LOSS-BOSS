@@ -69,6 +69,33 @@ describe("src/domain is pure", () => {
   });
 });
 
+describe("src/strategy is pure and paper-only (docs/14 V1)", () => {
+  const file = "src/strategy/engine.ts";
+
+  it.each([
+    `import { x } from "@/broker/MockBroker";`,
+    `import { y } from "@/execution/executor";`,
+    `import { z } from "@/server/trading/plans";`,
+    `import { p } from "@/domain/price";`,
+    `import { m } from "metaapi.cloud-sdk";`,
+    `import fs from "node:fs";`,
+    `import { e } from "../execution/executor";`,
+  ])("rejects %s", async (line) => {
+    expect(await ruleHits(`${line}\n`, file)).toContain("no-restricted-imports");
+  });
+
+  it.each([`import { a } from "./candle";`, `import { b } from "@/strategy/heikinAshi";`])(
+    "allows %s",
+    async (line) => {
+      expect(await ruleHits(`${line}\n`, file)).toEqual([]);
+    },
+  );
+
+  it("bans clocks and I/O like src/domain", async () => {
+    expect(await ruleHits("export const t = Date.now();", file)).toContain("no-restricted-syntax");
+  });
+});
+
 describe("UI never reaches the broker or executor", () => {
   it.each([`import { x } from "@/broker/MockBroker";`, `import { y } from "@/execution/executor";`])(
     "src/ui rejects %s",

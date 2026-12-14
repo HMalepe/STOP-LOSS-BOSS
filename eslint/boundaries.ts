@@ -15,6 +15,17 @@ const DOMAIN_ONLY = {
   message: "src/domain is pure: relative or @/domain imports only. No packages, no node:*, no other layers.",
 };
 
+/**
+ * src/strategy (HA Reversal engine, docs/14) is pure AND paper-only in V1: ./ or @/strategy imports only (no ../, so
+ * relative paths cannot climb out to the executor).
+ * That one rule also proves it cannot reach the broker, executor or order routes. Lifting it is a V2 decision.
+ */
+const STRATEGY_ONLY = {
+  regex: String.raw`^(?!\./|@/strategy/)`,
+  message:
+    "src/strategy is pure and paper-only (docs/14): ./ or @/strategy imports only. No broker, no execution.",
+};
+
 const UI_FORBIDDEN = {
   group: ["@/broker", "@/broker/*", "@/execution", "@/execution/*", "@/server", "@/server/*"],
   message: "src/ui is presentational: it never talks to the broker, executor or server internals.",
@@ -63,6 +74,14 @@ export const boundaries: Linter.Config[] = [
     files: ["src/domain/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [DOMAIN_ONLY] }],
+      "no-restricted-syntax": IMPURE_SYNTAX,
+    },
+  },
+  {
+    name: "order-desk/strategy-is-pure-and-paper-only",
+    files: ["src/strategy/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [STRATEGY_ONLY] }],
       "no-restricted-syntax": IMPURE_SYNTAX,
     },
   },

@@ -17,6 +17,7 @@ export default defineConfig({
       provider: "v8",
       include: [
         "src/domain/**/*.ts",
+        "src/strategy/**/*.ts",
         "src/execution/**/*.ts",
         "src/server/**/*.ts",
         "src/broker/**/*.ts",
@@ -30,6 +31,7 @@ export default defineConfig({
         // CLAUDE.md non-negotiable 10: money logic is held to 95%+.
         "src/domain/**": STRICT,
         "src/execution/**": STRICT,
+        "src/strategy/**": STRICT,
         "src/server/**": { branches: 85, functions: 85, lines: 85, statements: 85 },
         "src/broker/**": { branches: 90, functions: 90, lines: 90, statements: 90 },
         // Display logic only (.ts); components (.tsx) are covered by Playwright.
