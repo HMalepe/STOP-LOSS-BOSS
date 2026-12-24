@@ -2,7 +2,7 @@
  * Engine A/B setup tracker, spec §2.2, §2.3, §2.5 to §2.7 and §3. Pure and paper-only: closed candles in, events out.
  *
  * `TrackerState` is plain JSON, so it doubles as the checkpoint: store it, load it, keep stepping. It holds only
- * the setups still open; finished ones live in the event ledger. Provisional rule picks: README.md, U1 to U6.
+ * the setups still open; finished ones live in the event ledger. Rule decisions and provisional picks: README.md.
  */
 import { type Candle, CandleError, type Direction, direction } from "./candle";
 import { type HaCandle, haNext, haSeed } from "./heikinAshi";
