@@ -9,10 +9,23 @@
   `(prevOpen + prevClose) / 2` is rounded half-to-even (error < 1/1024 point, tested against an exact rational
   reference). "Neutral" means equal at that resolution. Version: `HA_CALC_VERSION`.
 
-## Unresolved (owner to decide before Phase 3 locks behaviour; spec §7 says record, don't invent)
-- **U1 restart rule (§2.3/§2.6).** "Another opposing standard candle before HA confirmation restarts the attempt."
-  If that means a second reversal-coloured candle, Engine B will rarely confirm: after a 4-candle run HA usually needs
-  2+ opposite candles to flip. Phase 3 will ship a test showing this.
-- **U2 longer runs.** A 5th+ same-colour candle: extend the displacement (new extreme) or start an overlapping setup?
-- **U3 doji after qualification.** §2.2 says a doji resets an *incomplete* count; effect on a qualified displacement
-  waiting for its reversal is unstated.
+- **D-HA-2 setup tracker** (`setupTracker.ts`, version `SETUP_ENGINE_VERSION`). One tracker per engine and config. The
+  state is plain JSON and is the checkpoint; events carry a deterministic `id` that is also the deduplication key.
+  Engine A's signal is `REVERSAL_OBSERVED`, Engine B's is `HA_CONFIRMATION`. Finished setups live only in the events.
+- **Gaps** are ingestion's job (spec §6.4). The tracker cannot tell a missing candle from a closed market, so it must
+  only be fed reconciled candles.
+- **D-HA-3 (owner, 24 Dec 2026):** under the literal config, a second reversal candle restarts even if HA flips on that
+  same candle.
+
+## Provisional (built, tested, owner can change; a change means a new config or engine version)
+- **U1 restart rule (§2.3/§2.6): both readings are built**, as `STRATEGY_CONFIGS`:
+  - `restart-on-reversal-colour-v1`, the literal one: any second reversal-coloured candle restarts.
+  - `restart-on-swing-back-v1`: reversal-coloured candles keep the setup alive; a candle back in the displacement's
+    colour restarts it.
+- **U2 longer runs:** a 5th+ same-colour candle extends the displacement and moves the extreme.
+- **U3 doji after qualification:** its colour does nothing. The setup keeps waiting, and can still be extended.
+- **U4 other clashes on one candle:** a close beyond the extreme is checked first, then restart, then HA confirmation.
+  D-HA-3 settles only the literal config's restart; the swing-back config follows the same order.
+- **U5 HA on the reversal candle itself:** if HA already agrees when the reversal closes, Engine B confirms there.
+- **U6 close beyond the extreme before any reversal** (an opposite or doji candle that gapped): §2.6 is applied as
+  written, so the setup is invalidated and no reversal is recorded, for both engines.
