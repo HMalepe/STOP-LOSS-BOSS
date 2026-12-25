@@ -3,10 +3,9 @@
  * docs/experiments/2026-12-25-ha-m5-m15-plan.md. Usage: pnpm ha:research <m1.csv> [--final]
  * Without --final the July to December 2026 candles are never used. Paper-only: reads one file, writes nothing.
  */
-import { readFileSync } from "node:fs";
-import type { Candle } from "@/strategy/candle";
-import { aggregate, bootstrapMeanCi, parseMt5Bars, simulateTrade } from "@/strategy/paper";
+import { aggregate, simulateTrade } from "@/strategy/paper";
 import { type ConfigVersion, type Engine, initialState, replay } from "@/strategy/setupTracker";
+import { DAY, type Period, type Trade, mean, oneAtATime, perPeriod, runFunnel } from "./lib/search";
 
 type Rule = [name: string, engine: Engine, config: ConfigVersion];
 const RULES: Rule[] = [
@@ -23,7 +22,6 @@ const EXITS = [
 ];
 const ATR = 14;
 const TREND = 100;
-const DAY = 86_400_000;
 
 type Trend = "any" | "with" | "against";
 interface Variant {
@@ -34,12 +32,6 @@ interface Variant {
   big: boolean;
   trend: Trend;
   dayOnly: boolean;
-  exit: number;
-}
-interface Trade {
-  r: number;
-  day: number;
-  entry: number;
   exit: number;
 }
 interface Signal {
@@ -54,12 +46,8 @@ interface Signal {
   /** [as signalled, opposite] x exit. */
   trades: (Trade | null)[][];
 }
-type Book = Map<string, Signal[]>;
 
-const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-const print = (line: string) => process.stdout.write(`${line}\n`);
-
-function signalsOf(m1: Candle[], spreads: number[], tf: number, [, engine, config]: Rule): Signal[] {
+function signalsOf({ m1, spreads }: Period, tf: number, [, engine, config]: Rule): Signal[] {
   const { candles, starts } = aggregate(m1, tf);
   const type = engine === "A" ? "REVERSAL_OBSERVED" : "HA_CONFIRMATION";
   const index = new Map(candles.map((c, i) => [c.openTime, i]));
@@ -103,54 +91,29 @@ function signalsOf(m1: Candle[], spreads: number[], tf: number, [, engine, confi
   });
 }
 
-const [file, flag] = process.argv.slice(2);
-if (!file) throw new Error("usage: pnpm ha:research <m1.csv> [--final]");
-const all = parseMt5Bars(readFileSync(file, "utf8"), 3);
+/** Signals for one timeframe and rule, worked out once per period. */
+const signals = new Map(
+  TIMEFRAMES.flatMap((tf) =>
+    RULES.map((rule, r) => [`${tf}:${r}`, perPeriod((p) => signalsOf(p, tf, rule))] as const),
+  ),
+);
+/** Median run size per timeframe. Set by the first period used, which is the search period. */
+const medianSize = new Map<number, number>();
 
-/** Each period is cut out first, so nothing in it can see another. `cost` multiplies the recorded spread. */
-function book(fromDate: string, toDate: string, cost = 1): Book {
-  const lo = Date.parse(fromDate);
-  const hi = Date.parse(toDate);
-  const first = all.candles.findIndex((c) => c.openTime >= lo);
-  const after = all.candles.findIndex((c) => c.openTime >= hi);
-  const span = [first, after === -1 ? all.candles.length : after] as const;
-  const m1 = all.candles.slice(...span);
-  const spreads = all.spreads.slice(...span).map((x) => x * cost);
-  return new Map(
-    TIMEFRAMES.flatMap((tf) =>
-      RULES.map((rule, r) => [`${tf}:${r}`, signalsOf(m1, spreads, tf, rule)] as const),
-    ),
-  );
-}
-
-function tradesOf(b: Book, v: Variant, medianSize: Map<number, number>): Trade[] {
-  const out: Trade[] = [];
-  let busyUntil = -1;
-  for (const s of b.get(`${v.tf}:${v.rule}`) ?? []) {
-    const long = s.long !== v.opposite;
-    if (s.run < v.minRun || (v.big && s.size <= (medianSize.get(v.tf) ?? NaN))) continue;
-    if (v.trend !== "any" && (v.trend === "with") !== (long === s.above)) continue;
-    if (v.dayOnly && (s.hour < 7 || s.hour >= 20)) continue;
-    const t = s.trades[v.opposite ? 1 : 0]?.[v.exit];
-    if (!t || t.entry <= busyUntil) continue;
-    out.push(t);
-    busyUntil = t.exit;
+function tradesOf(p: Period, v: Variant): Trade[] {
+  if (!medianSize.has(v.tf)) {
+    const sizes = (signals.get(`${v.tf}:0`)?.(p) ?? []).map((s) => s.size).toSorted((a, b) => a - b);
+    medianSize.set(v.tf, sizes[Math.floor(sizes.length / 2)] ?? NaN);
   }
-  return out;
-}
-
-const byDay = (ts: Trade[]) => {
-  const days = new Map<number, number[]>();
-  for (const t of ts) days.set(t.day, [...(days.get(t.day) ?? []), t.r]);
-  return days;
-};
-/** Mean R, its day-clustered t-statistic, and each day's summed deviation from the mean. */
-function score(ts: Trade[]) {
-  const m = mean(ts.map((t) => t.r));
-  const dev = new Map([...byDay(ts)].map(([day, rs]) => [day, rs.reduce((a, r) => a + r - m, 0)]));
-  const ss = [...dev.values()].reduce((a, u) => a + u * u, 0);
-  const t = (m * ts.length) / Math.sqrt((ss * dev.size) / (dev.size - 1));
-  return { n: ts.length, mean: m, t, dev, ss };
+  return oneAtATime(
+    (signals.get(`${v.tf}:${v.rule}`)?.(p) ?? []).flatMap((s) => {
+      const long = s.long !== v.opposite;
+      if (s.run < v.minRun || (v.big && s.size <= (medianSize.get(v.tf) ?? NaN))) return [];
+      if (v.trend !== "any" && (v.trend === "with") !== (long === s.above)) return [];
+      if (v.dayOnly && (s.hour < 7 || s.hour >= 20)) return [];
+      return s.trades[v.opposite ? 1 : 0]?.[v.exit] ?? [];
+    }),
+  );
 }
 
 const variants: Variant[] = TIMEFRAMES.flatMap((tf) =>
@@ -179,78 +142,16 @@ const label = (v: Variant) =>
     v.dayOnly ? "07-20 UTC" : "all hours",
     `exit ${EXITS[v.exit]?.name}`,
   ].join(", ");
-const cells = (s: { n: number; mean: number; t: number }) =>
-  `${s.n} | ${s.mean.toFixed(3)} | ${s.t.toFixed(2)}`;
 
-const search = book("2025-01-01", "2026-01-01");
-const medianSize = new Map(
-  TIMEFRAMES.map((tf) => {
-    const sizes = (search.get(`${tf}:0`) ?? []).map((s) => s.size).toSorted((a, b) => a - b);
-    return [tf, sizes[Math.floor(sizes.length / 2)] ?? NaN];
-  }),
+const [file, flag] = process.argv.slice(2);
+if (!file) throw new Error("usage: pnpm ha:research <m1.csv> [--final]");
+runFunnel(
+  file,
+  flag === "--final",
+  variants.map((v) => ({
+    label: label(v),
+    family: `${v.tf}:${v.rule}:${v.opposite}`,
+    trades: (p) => tradesOf(p, v),
+  })),
+  { title: "HA search on M5 and M15", minSearch: 100, minCheck: 30, warmupDays: 0, finalTests: 3 },
 );
-const ranked = variants
-  .map((v) => ({ v, s: score(tradesOf(search, v, medianSize)) }))
-  .filter((x) => x.s.n >= 100)
-  .sort((a, b) => b.s.t - a.s.t);
-
-/** Best t-statistic luck alone gives: flip whole days at random, the same way for every version. */
-function luck(runs: number) {
-  const days = [...new Set(ranked.flatMap((x) => [...x.s.dev.keys()]))];
-  let seed = 1;
-  const best = Array.from({ length: runs }, () => {
-    const sign = new Map(
-      days.map((d) => [d, (seed = (seed * 48_271) % 2_147_483_647) > 1_073_741_823 ? 1 : -1]),
-    );
-    return Math.max(
-      ...ranked.map(({ s }) => {
-        let sum = 0;
-        for (const [d, u] of s.dev) sum += u * (sign.get(d) ?? 0);
-        return sum / Math.sqrt(s.ss);
-      }),
-    );
-  }).sort((a, b) => a - b);
-  return { median: best[Math.floor(runs / 2)] ?? NaN, p95: best[Math.floor(runs * 0.95)] ?? NaN };
-}
-
-const l = luck(500);
-print(`# HA search on M5 and M15\n`);
-print(`- Versions: ${variants.length}, of which ${ranked.length} had 100+ trades in the search period`);
-print(
-  `- Versions with a positive average in the search period: ${ranked.filter((x) => x.s.mean > 0).length}`,
-);
-print(
-  `- Best search t-statistic: ${ranked[0]?.s.t.toFixed(2)}. Luck alone: median best ${l.median.toFixed(2)}, 95th percentile ${l.p95.toFixed(2)}`,
-);
-
-const check = book("2026-01-01", "2026-07-01");
-const top = ranked.slice(0, 20).map((x) => ({ ...x, c: score(tradesOf(check, x.v, medianSize)) }));
-print(`\n## Top 20 from the search period, then the check period (R per trade after spread)\n`);
-print(
-  `| Version | Search n | mean R | t | Check n | mean R | t |\n| --- | --- | --- | --- | --- | --- | --- |`,
-);
-for (const x of top) print(`| ${label(x.v)} | ${cells(x.s)} | ${cells(x.c)} |`);
-
-const finalists: typeof top = [];
-for (const x of top.filter((x) => x.c.n >= 30 && x.c.mean > 0).sort((a, b) => b.c.t - a.c.t)) {
-  const family = (v: Variant) => `${v.tf}:${v.rule}:${v.opposite}`;
-  if (finalists.length < 3 && !finalists.some((f) => family(f.v) === family(x.v))) finalists.push(x);
-}
-print(`\n## Finalists\n`);
-for (const f of finalists) print(`- ${label(f.v)}`);
-if (finalists.length === 0) print("None: nothing in the top 20 stayed positive in the check period.");
-
-if (flag === "--final") {
-  print(`\n## Final period, tested once\n`);
-  print(
-    `| Version | n | mean R | t | 98.3% range | mean R at double spread |\n| --- | --- | --- | --- | --- | --- |`,
-  );
-  const last = book("2026-07-01", "2027-01-01");
-  const costly = book("2026-07-01", "2027-01-01", 2);
-  for (const f of finalists) {
-    const ts = tradesOf(last, f.v, medianSize);
-    const range = bootstrapMeanCi([...byDay(ts).values()], 1 - 0.05 / 3).map((x) => x.toFixed(3));
-    const double = mean(tradesOf(costly, f.v, medianSize).map((t) => t.r));
-    print(`| ${label(f.v)} | ${cells(score(ts))} | ${range.join(" to ")} | ${double.toFixed(3)} |`);
-  }
-}
