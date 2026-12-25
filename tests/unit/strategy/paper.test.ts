@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Candle, CandleError } from "@/strategy/candle";
-import { bootstrapMeanCi, observe, parseMt5Bars } from "@/strategy/paper";
+import { aggregate, bootstrapMeanCi, observe, parseMt5Bars, simulateTrade } from "@/strategy/paper";
 
 const c = (i: number, open: number, high: number, low: number, close: number): Candle => ({
   openTime: i * 60_000,
@@ -75,5 +75,67 @@ describe("day-block bootstrap", () => {
     const once = [[1], [-1], [2], [-2], [3], [-3]];
     const tenfold = once.map((d) => Array.from({ length: 10 }, () => d[0]!));
     expect(bootstrapMeanCi(tenfold, 0.95)).toEqual(bootstrapMeanCi(once, 0.95));
+  });
+});
+
+describe("aggregate", () => {
+  it("builds UTC-aligned bars from the minutes that exist and says where each starts", () => {
+    const m1 = [c(4, 10, 12, 9, 11), c(5, 11, 15, 11, 14), c(7, 14, 14, 8, 9), c(10, 9, 9, 9, 9)];
+    expect(aggregate(m1, 5)).toEqual({
+      candles: [c(0, 10, 12, 9, 11), c(5, 11, 15, 8, 9), c(10, 9, 9, 9, 9)],
+      starts: [0, 1, 3],
+    });
+  });
+});
+
+describe("simulateTrade", () => {
+  const flat = [2, 2, 2, 2];
+  const trade = (m1: Candle[], side: "bullish" | "bearish", target: number | null, spreads = flat) =>
+    simulateTrade(m1, spreads, { from: 0, until: m1.length, side, risk: 10, target });
+
+  it("long buys at the ask, and the target is measured from there on the bid", () => {
+    // Ask 102. Target 112, stop 92.
+    expect(trade([c(0, 100, 111, 93, 105), c(1, 105, 112, 104, 110)], "bullish", 1)).toEqual({
+      net: 10,
+      exit: 1,
+    });
+  });
+
+  it("short sells at the bid, and both levels are touched by the ask", () => {
+    // Bid 100. Target 90 needs the ask at 90, so the bid at 88. Stop 110 needs the bid at 108.
+    expect(trade([c(0, 100, 107, 89, 95), c(1, 95, 96, 88, 90)], "bearish", 1)).toEqual({ net: 10, exit: 1 });
+    expect(trade([c(0, 100, 108, 95, 96)], "bearish", 1)).toEqual({ net: -10, exit: 0 });
+  });
+
+  it("a candle touching both levels counts as the stop", () => {
+    expect(trade([c(0, 100, 130, 80, 120)], "bullish", 1)).toEqual({ net: -10, exit: 0 });
+  });
+
+  it("a gap through the stop fills at the open, worse than 1R; a gap through the target gets only the target", () => {
+    expect(trade([c(0, 100, 101, 99, 100), c(1, 80, 81, 79, 80)], "bullish", 1)).toEqual({
+      net: -22,
+      exit: 1,
+    });
+    expect(trade([c(0, 100, 101, 99, 100), c(1, 120, 121, 119, 120)], "bearish", 1)).toEqual({
+      net: -22,
+      exit: 1,
+    });
+    expect(trade([c(0, 100, 101, 99, 100), c(1, 130, 131, 129, 130)], "bullish", 1)).toEqual({
+      net: 10,
+      exit: 1,
+    });
+  });
+
+  it("no exit hit: closes at the last candle, and with no target there is no stop either", () => {
+    expect(trade([c(0, 100, 101, 99, 100), c(1, 100, 104, 99, 104)], "bullish", 3)).toEqual({
+      net: 2,
+      exit: 1,
+    });
+    expect(trade([c(0, 100, 101, 50, 60)], "bullish", null)).toEqual({ net: -42, exit: 0 });
+    expect(trade([c(0, 100, 101, 50, 60)], "bearish", null)).toEqual({ net: 38, exit: 0 });
+  });
+
+  it("null when there is no candle to enter on", () => {
+    expect(trade([], "bullish", 1)).toBeNull();
   });
 });
