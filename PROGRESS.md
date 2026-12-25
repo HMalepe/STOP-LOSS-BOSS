@@ -23,6 +23,7 @@
 | HA-3 | HA Reversal engine: setup tracker, Engines A/B (docs/14) | ✅ | `src/strategy/setupTracker.ts`. Pure step + replay, JSON checkpoint, deduplicated events. U1 built both ways as versioned configs; literal config: restart beats HA on the same candle (D-HA-3, owner). U2 to U6 are provisional picks in src/strategy/README.md. No DB persistence (needs Phase 1) and not run on real XAUUSDm candles yet |
 | HA-4 | HA Reversal engine: replay on real candles (docs/14 §8, §9) | 🟨 | `pnpm ha:replay <MT5 export>`, `src/strategy/paper.ts`. Jan 2025 to Dec 2026: no edge for either restart rule ([report](docs/experiments/2026-12-25-ha-replay-xauusdm-m1-full.md)), same as the first three-month run. MetaApi on hold |
 | HA-5 | HA rules on M5/M15 and rule search (docs/14 §9) | 🟨 | `pnpm ha:research <m1.csv> [--final]`. 1,152 versions, none held up; one lead (M15 pullback, opposite side) waits on candles from before 2025 ([results](docs/experiments/2026-12-25-ha-m5-m15-results.md)) |
+| EDGE-1 | Other gold strategy types | 🟨 | `pnpm edge:search <m1.csv> [--final]`. 360 versions of 7 types, none held up. Three trend-following leads wait on candles from before 2025, versions fixed ([results](docs/experiments/2026-12-25-gold-edge-results.md)) |
 | 08b | Cross-account pair (sell on A, buy on B) | ⬜ | [ADR-0011](docs/adr/0011-cross-account-pair.md). Needs two demos + Exness terms check |
 | 09 | Realtime and performance | ⬜ | Streaming connection lands in Phase 03 instead (ADR-0007) |
 | 10 | Hardening and go-live | ⬜ | |
