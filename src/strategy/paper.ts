@@ -91,3 +91,65 @@ export function bootstrapMeanCi(days: readonly (readonly number[])[], level: num
   const at = (q: number) => means[Math.min(RUNS - 1, Math.floor(q * RUNS))] ?? NaN;
   return [at((1 - level) / 2), at((1 + level) / 2)];
 }
+
+/** M1 to a bigger timeframe, on UTC boundaries as MT5 does. `starts[k]` is the index of bar k's first minute. */
+export function aggregate(m1: readonly Candle[], minutes: number): { candles: Candle[]; starts: number[] } {
+  const size = minutes * 60_000;
+  const candles: Candle[] = [];
+  const starts: number[] = [];
+  m1.forEach((c, i) => {
+    const openTime = Math.floor(c.openTime / size) * size;
+    const bar = candles.at(-1);
+    if (bar?.openTime !== openTime) {
+      candles.push({ ...c, openTime });
+      starts.push(i);
+      return;
+    }
+    bar.high = Math.max(bar.high, c.high);
+    bar.low = Math.min(bar.low, c.low);
+    bar.close = c.close;
+  });
+  return { candles, starts };
+}
+
+export interface TradePlan {
+  /** Enter at the open of candle `from`; if nothing is hit, leave at the close of candle `until - 1`. */
+  from: number;
+  until: number;
+  side: Exclude<Direction, "neutral">;
+  /** Stop distance in points. */
+  risk: number;
+  /** Target as a multiple of risk. Null means no stop and no target: a pure time exit. */
+  target: number | null;
+}
+
+/**
+ * One paper trade walked candle by candle. Pessimistic where a bar is ambiguous: both levels touched counts as the
+ * stop, a gap through the stop fills at the open, a gap through the target still gets only the target.
+ */
+export function simulateTrade(
+  candles: readonly Candle[],
+  spreads: readonly number[],
+  { from, until, side, risk, target }: TradePlan,
+): { net: number; exit: number } | null {
+  const long = side === "bullish";
+  const first = candles[from];
+  if (!first || until <= from) return null;
+  const ask = (i: number) => spreads[i] ?? NaN;
+  const entry = long ? first.open + ask(from) : first.open;
+  let net = 0;
+  let exit = from;
+  for (let i = from; i < Math.min(until, candles.length); i++) {
+    const c = candles[i];
+    if (!c) break;
+    // Profit if closed at this bid: a long sells at the bid, a short buys back at the ask.
+    const at = (bid: number) => (long ? bid - entry : entry - (bid + ask(i)));
+    if (target !== null) {
+      if (at(long ? c.low : c.high) <= -risk) return { net: Math.min(-risk, at(c.open)), exit: i };
+      if (at(long ? c.high : c.low) >= target * risk) return { net: target * risk, exit: i };
+    }
+    net = at(c.close);
+    exit = i;
+  }
+  return { net, exit };
+}
