@@ -1,11 +1,11 @@
 /**
  * Replays the HA Reversal engines over an MT5 "Export Bars" file and prints a Markdown report (docs/14 §9).
- * Usage: pnpm ha:replay <file.csv> [digits=3]. Paper-only: reads one file, writes nothing.
+ * Usage: pnpm ha:replay <m1.csv> [minutes=1] [digits=3]. `minutes` builds bigger candles from M1. Paper-only: reads one file, writes nothing.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Candle } from "@/strategy/candle";
-import { HORIZONS, bootstrapMeanCi, observe, parseMt5Bars } from "@/strategy/paper";
+import { HORIZONS, aggregate, bootstrapMeanCi, observe, parseMt5Bars } from "@/strategy/paper";
 import {
   type ConfigVersion,
   type Engine,
@@ -23,11 +23,15 @@ const VARIANTS: [name: string, engine: Engine, config: ConfigVersion][] = [
 /** 3 variants x 6 horizons are tested at once, so the strict interval is 95% shared across all 18 (Bonferroni). */
 const STRICT_LEVEL = 1 - 0.05 / (VARIANTS.length * HORIZONS.length);
 
-const [file, digitsArg = "3"] = process.argv.slice(2);
-if (!file) throw new Error("usage: pnpm ha:replay <file.csv> [digits=3]");
+const [file, minutesArg = "1", digitsArg = "3"] = process.argv.slice(2);
+if (!file) throw new Error("usage: pnpm ha:replay <m1.csv> [minutes=1] [digits=3]");
 const raw = readFileSync(file);
 const digits = Number(digitsArg);
-const { candles, spreads } = parseMt5Bars(raw.toString("utf8"), digits);
+const minutes = Number(minutesArg);
+const m1 = parseMt5Bars(raw.toString("utf8"), digits);
+const { candles, starts } = aggregate(m1.candles, minutes);
+/** A bigger candle takes its first minute's spread. */
+const spreads = starts.map((i) => m1.spreads[i] ?? NaN);
 
 const print = (line: string) => process.stdout.write(`${line}\n`);
 const usd = (points: number) => (points / 10 ** digits).toFixed(3);
@@ -51,7 +55,7 @@ function splitAtGaps(): Segment[] {
   const out: Segment[] = [];
   candles.forEach((c, i) => {
     let seg = out.at(-1);
-    if (!seg || c.openTime - (candles[i - 1]?.openTime ?? 0) !== 60_000) {
+    if (!seg || c.openTime - (candles[i - 1]?.openTime ?? 0) !== minutes * 60_000) {
       out.push((seg = { candles: [], spreads: [] }));
     }
     seg.candles.push(c);
@@ -106,7 +110,7 @@ function report(segments: Segment[]) {
     const reversal = new Map(of("REVERSAL_OBSERVED").map((e) => [e.setupId, e]));
     const signalled = new Set(signals.map((x) => x.e.setupId));
     const waits = signals.map(
-      ({ e }) => (e.candle.openTime - (reversal.get(e.setupId)?.candle.openTime ?? NaN)) / 60_000,
+      ({ e }) => (e.candle.openTime - (reversal.get(e.setupId)?.candle.openTime ?? NaN)) / (minutes * 60_000),
     );
     const died = of("SETUP_INVALIDATED").filter(
       (e) => reversal.has(e.setupId) && !signalled.has(e.setupId),
@@ -198,7 +202,7 @@ function report(segments: Segment[]) {
 const iso = (c: Candle | undefined) => new Date(c?.openTime ?? NaN).toISOString().slice(0, 16);
 const segments = splitAtGaps();
 print(`# HA Reversal replay\n
-- Data: ${candles.length} M1 candles, ${iso(candles[0])} to ${iso(candles.at(-1))} UTC, sha256 \`${createHash("sha256").update(raw).digest("hex")}\`
+- Data: ${candles.length} M${minutes} candles, ${iso(candles[0])} to ${iso(candles.at(-1))} UTC, sha256 \`${createHash("sha256").update(raw).digest("hex")}\`
 - Price: ${usd(candles[0]?.open ?? NaN)} to ${usd(candles.at(-1)?.close ?? NaN)}. Median spread ${usd(median(spreads))}. Gaps: ${segments.length - 1}
 - Engine: ${SETUP_ENGINE_VERSION}. Strict range level: ${(100 * STRICT_LEVEL).toFixed(2)}%`);
 print("\n## Continuous: setups carry over closed markets");
