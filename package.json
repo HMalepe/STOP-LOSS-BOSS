@@ -24,6 +24,9 @@
     "fix": "prettier --write . --log-level warn && eslint . --fix && prettier --write . --log-level warn",
     "load": "vitest run --config vitest.load.config.ts",
     "seed:owner": "tsx scripts/seed-owner.ts",
+    "ha:replay": "tsx scripts/ha-replay.ts",
+    "ha:research": "tsx scripts/ha-research.ts",
+    "edge:search": "tsx scripts/edge-search.ts",
     "openapi": "tsx scripts/openapi.ts && prettier --write docs/openapi.json"
   },
   "pnpm": {

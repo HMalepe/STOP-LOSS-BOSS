@@ -237,15 +237,19 @@ describe("context wiring", () => {
     await a.close();
   });
 
-  it("a failed open is forgotten so the next call retries", async () => {
+  it("a failed open is closed and forgotten, so the next call retries", async () => {
     vi.stubEnv("SESSION_SECRET", SECRET);
     vi.stubEnv("DATABASE_URL", "pglite://memory");
     const ctx = await import("@/server/context");
-    const migrateMod = await import("@/server/db/migrate");
-    const spy = vi.spyOn(migrateMod, "migrate").mockRejectedValueOnce(new Error("db down"));
+    const pgliteMod = await import("@/server/db/pglite");
+    const down = () => Promise.reject(new Error("db down"));
+    // A failing close must not hide why the open failed.
+    const close = vi.fn(() => Promise.reject(new Error("close failed")));
+    vi.spyOn(pgliteMod, "pgliteDb").mockReturnValueOnce({ query: down, tx: down, close });
     await expect(ctx.getDb()).rejects.toThrow("db down");
-    spy.mockRestore();
+    expect(close).toHaveBeenCalledTimes(1);
     const db2 = await ctx.getDb();
+    expect(await db2.query("select count(*)::int as n from schema_migrations")).toEqual([{ n: 5 }]);
     await db2.close();
   });
 });

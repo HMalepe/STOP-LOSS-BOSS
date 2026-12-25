@@ -28,7 +28,13 @@ export function getDb(): Promise<Db> {
   shared.db ??= (async () => {
     const url = getEnv().DATABASE_URL;
     const conn = url.startsWith("pglite:") ? pgliteDb(pgliteDir(url)) : postgresDb(url);
-    await migrate(conn);
+    try {
+      await migrate(conn);
+    } catch (e: unknown) {
+      // Every retry opens a new connection, so a failed one is closed here or it leaks.
+      await conn.close().catch(() => undefined);
+      throw e;
+    }
     return conn;
   })().catch((e: unknown) => {
     shared.db = undefined;
